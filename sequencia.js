@@ -16,6 +16,16 @@ const SEQ_PROCESSO = [
 ];
 const SEQ_LEGADO_MAP = { Cyan: 'CYAN', Magenta: 'MAGENTA', Yellow: 'AMARELO', Black: 'PRETO' };
 const SEQ_TOL_PADRAO = { dens: 0.10, tva: 5 };
+const SEQ_MAX_ESTACOES = 8;
+// Estação vazia: não é gravada no banco. Fica só o "buraco" no número da estação (ex.: 1,2,3,5).
+const seqVazia = seq => ({ tipo: 'vazia', cor: 'VAZIA', seq, product_color_id: null, dens_target: null, tva_target: null, anilox: '', anilox_num: '', dupla_face: '' });
+function seqComVazias(rows) {
+  const porEstacao = new Map((rows || []).map(r => [Number(r.seq), r]));
+  const ultima = Math.max(0, ...porEstacao.keys());
+  const out = [];
+  for (let e = 1; e <= ultima; e++) out.push(porEstacao.get(e) || seqVazia(e));
+  return out;
+}
 
 let scState = null;     // cadastro em edição
 let scDragIdx = null;
@@ -145,7 +155,7 @@ async function scCarregar(code) {
       origem = 'banco';
       opac = { obj: salvo.cab.opac_obj, min: salvo.cab.opac_min, max: salvo.cab.opac_max };
       tol = { dens: salvo.cab.dens_tol ?? SEQ_TOL_PADRAO.dens, tva: salvo.cab.tva_tol ?? SEQ_TOL_PADRAO.tva };
-      seq = salvo.seq.map(r => ({
+      seq = seqComVazias(salvo.seq).map(r => ({
         tipo: r.tipo, cor: r.cor, product_color_id: r.product_color_id,
         dens_target: r.dens_target, tva_target: r.tva_target,
         anilox: r.anilox || '', anilox_num: r.anilox_num || '', dupla_face: r.dupla_face || '',
@@ -183,8 +193,14 @@ async function scCarregar(code) {
 
 function scAdd(tipo, cor, colorId) {
   if (!scState) return;
-  if (scState.seq.some(s => s.cor === cor)) return;
-  const item = { tipo, cor, product_color_id: colorId || null, dens_target: null, tva_target: null, anilox: '', anilox_num: '', dupla_face: '' };
+  if (tipo !== 'vazia' && scState.seq.some(s => s.cor === cor)) return;
+  if (scState.seq.length >= SEQ_MAX_ESTACOES) {
+    seqMsg('sc_save_msg', `A máquina tem ${SEQ_MAX_ESTACOES} estações. Remova uma linha antes de adicionar outra.`, 'var(--danger)');
+    return;
+  }
+  seqMsg('sc_save_msg', '');
+  const item = tipo === 'vazia' ? seqVazia(null)
+    : { tipo, cor, product_color_id: colorId || null, dens_target: null, tva_target: null, anilox: '', anilox_num: '', dupla_face: '' };
   const iB = scState.seq.findIndex(s => s.tipo === 'branco');   // branco fica por último
   if (tipo !== 'branco' && iB >= 0) scState.seq.splice(iB, 0, item); else scState.seq.push(item);
   scRender();
@@ -208,7 +224,7 @@ function scSet(i, k, v) { scState.seq[i][k] = v; }
 
 function scRender() {
   const st = scState;
-  const usadas = new Set(st.seq.map(s => s.cor));
+  const usadas = new Set(st.seq.filter(s => s.tipo !== 'vazia').map(s => s.cor));
   const btn = (tipo, nome, cor, id, title) => `<button type="button" class="seq-add-btn" ${usadas.has(nome) ? 'disabled' : ''} title="${seqEsc(title || '')}"
       onclick="scAdd('${tipo}', ${seqEsc(JSON.stringify(nome))}, ${id || 'null'})"><span class="color-sample" style="background:${cor}"></span>${seqEsc(nome)}</button>`;
 
@@ -216,7 +232,12 @@ function scRender() {
     ? st.especiais.map(e => btn('especial', e.name, `lab(${e.l}% ${e.a} ${e.b})`, e.id, `L ${e.l} a ${e.a} b ${e.b}`)).join('')
     : '<span class="seq-desc" style="margin:0">Nenhuma cor cadastrada com este código em "Cadastrar Produto".</span>';
   document.getElementById('sc_add_processo').innerHTML =
-    SEQ_PROCESSO.map(p => btn('processo', p.name, p.color, null)).join('') + btn('branco', 'BRANCO', '#ffffff', null);
+    SEQ_PROCESSO.map(p => btn('processo', p.name, p.color, null)).join('') + btn('branco', 'BRANCO', '#ffffff', null)
+    + `<button type="button" class="seq-add-btn seq-add-vazia" onclick="scAdd('vazia', 'VAZIA', null)" title="Deixa uma estação da máquina sem cor">
+        <span class="color-sample seq-sw-vazia"></span>ESTAÇÃO VAZIA</button>`;
+  const cheias = st.seq.length >= SEQ_MAX_ESTACOES;
+  document.getElementById('sc_add_processo').insertAdjacentHTML('beforeend',
+    `<span class="seq-estacoes${cheias ? ' cheia' : ''}">${st.seq.length} de ${SEQ_MAX_ESTACOES} estações</span>`);
 
   const tbody = document.getElementById('sc_body');
   if (!st.seq.length) {
@@ -224,12 +245,24 @@ function scRender() {
     return;
   }
   const inp = (i, k, v, type) => `<input type="${type || 'text'}" step="any" value="${seqEsc(v ?? '')}" oninput="scSet(${i},'${k}',this.value)">`;
+  const acoes = i => `<td class="seq-actions">
+        <button type="button" class="btn-secondary" onclick="scMover(${i},-1)" title="Subir"><i class="fas fa-arrow-up"></i></button>
+        <button type="button" class="btn-secondary" onclick="scMover(${i},1)" title="Descer"><i class="fas fa-arrow-down"></i></button>
+        <button type="button" class="btn-danger" onclick="scRemover(${i})" title="Remover"><i class="fas fa-times"></i></button>
+      </td>`;
   tbody.innerHTML = st.seq.map((s, i) => {
+    if (s.tipo === 'vazia') return `<tr draggable="true" data-i="${i}" class="seq-row-vazia">
+      <td class="seq-hide-m"><i class="fas fa-grip-vertical seq-drag"></i></td>
+      <td data-label="Estação" class="seq-hide-m"><span class="seq-num">${i + 1}</span></td>
+      <td data-label="Cor" class="cor-cell"><span class="seq-cor"><span class="seq-num seq-mobile">${i + 1}</span>
+        <span class="color-sample seq-sw-vazia"></span>ESTAÇÃO VAZIA</span></td>
+      <td class="seq-hide-m" colspan="8" style="text-align:center">${SEQ_DASH}</td>
+      ${acoes(i)}</tr>`;
     const lab = s.tipo === 'especial' ? seqLab(s, st.especiais) : null;
     const labCell = (v, l) => `<td data-label="${l}" class="${lab ? '' : 'seq-hide-m'}">${lab ? Number(v).toFixed(2) : SEQ_DASH}</td>`;
     return `<tr draggable="true" data-i="${i}">
       <td class="seq-hide-m"><i class="fas fa-grip-vertical seq-drag"></i></td>
-      <td data-label="Seq." class="seq-hide-m"><span class="seq-num">${i + 1}</span></td>
+      <td data-label="Estação" class="seq-hide-m"><span class="seq-num">${i + 1}</span></td>
       <td data-label="Cor" class="cor-cell"><span class="seq-cor"><span class="seq-num seq-mobile">${i + 1}</span>
         <span class="color-sample" style="background:${seqSwatch(s, st.especiais)}"></span>${seqEsc(s.cor)}</span>
         ${s.tipo === 'especial' && !lab ? '<span class="seq-lab">sem Lab cadastrado</span>' : ''}</td>
@@ -239,11 +272,7 @@ function scRender() {
       <td data-label="Anilox">${inp(i, 'anilox', s.anilox)}</td>
       <td data-label="Nº">${inp(i, 'anilox_num', s.anilox_num)}</td>
       <td data-label="Dupla Face">${inp(i, 'dupla_face', s.dupla_face)}</td>
-      <td class="seq-actions">
-        <button type="button" class="btn-secondary" onclick="scMover(${i},-1)" title="Subir"><i class="fas fa-arrow-up"></i></button>
-        <button type="button" class="btn-secondary" onclick="scMover(${i},1)" title="Descer"><i class="fas fa-arrow-down"></i></button>
-        <button type="button" class="btn-danger" onclick="scRemover(${i})" title="Remover"><i class="fas fa-times"></i></button>
-      </td></tr>`;
+      ${acoes(i)}</tr>`;
   }).join('');
 
   tbody.querySelectorAll('tr[draggable]').forEach(tr => {
@@ -267,7 +296,10 @@ function scRender() {
 async function scSalvar() {
   const st = scState;
   if (!st) return;
-  if (!st.seq.length) { seqMsg('sc_save_msg', 'Adicione pelo menos uma cor na sequência.', 'var(--danger)'); return; }
+  // estações vazias no fim não significam nada: descarta
+  while (st.seq.length && st.seq[st.seq.length - 1].tipo === 'vazia') st.seq.pop();
+  if (!st.seq.length) { scRender(); seqMsg('sc_save_msg', 'Adicione pelo menos uma cor na sequência.', 'var(--danger)'); return; }
+  if (st.seq.length > SEQ_MAX_ESTACOES) { seqMsg('sc_save_msg', `A sequência passa de ${SEQ_MAX_ESTACOES} estações.`, 'var(--danger)'); return; }
 
   st.opac = { obj: seqNum(document.getElementById('sc_opac_obj').value), min: seqNum(document.getElementById('sc_opac_min').value), max: seqNum(document.getElementById('sc_opac_max').value) };
   const btn = document.getElementById('sc_save_btn');
@@ -283,8 +315,8 @@ async function scSalvar() {
     if (e1) throw e1;
 
     // 2) cores: atualiza posição a posição (não apaga antes de gravar)
-    const rows = st.seq.map((s, i) => ({
-      product_code: st.code, seq: i + 1, tipo: s.tipo, cor: s.cor,
+    const rows = st.seq.map((s, i) => ({ s, estacao: i + 1 })).filter(x => x.s.tipo !== 'vazia').map(({ s, estacao }) => ({
+      product_code: st.code, seq: estacao, tipo: s.tipo, cor: s.cor,
       product_color_id: s.tipo === 'especial' ? (s.product_color_id || null) : null,
       dens_target: s.tipo === 'branco' ? null : seqNum(s.dens_target),
       tva_target: s.tipo === 'processo' ? seqNum(s.tva_target) : null,
@@ -295,13 +327,16 @@ async function scSalvar() {
     const { error: e2 } = await sb.from('sequencia_cores').upsert(rows, { onConflict: 'product_code,seq' });
     if (e2) throw e2;
 
-    // 3) remove posições que sobraram (quando a sequência ficou menor)
-    const { error: e3 } = await sb.from('sequencia_cores').delete().eq('product_code', st.code).gt('seq', rows.length);
+    // 3) remove estações que ficaram sem cor (sequência menor ou estação agora vazia)
+    const { error: e3 } = await sb.from('sequencia_cores').delete().eq('product_code', st.code)
+      .not('seq', 'in', `(${rows.map(r => r.seq).join(',')})`);
     if (e3) throw e3;
 
     st.origem = 'banco';
     seqMsg('sc_msg', '');
-    seqMsg('sc_save_msg', `<i class="fas fa-check-circle"></i> Sequência do produto ${seqEsc(st.code)} salva (${rows.length} cores).`, 'var(--success)');
+    const vazias = st.seq.length - rows.length;
+    seqMsg('sc_save_msg', `<i class="fas fa-check-circle"></i> Sequência do produto ${seqEsc(st.code)} salva (${rows.length} cores${vazias ? `, ${vazias} ${vazias > 1 ? 'estações vazias' : 'estação vazia'}` : ''}).`, 'var(--success)');
+    scRender();
     scCarregarLista();
   } catch (e) {
     console.error('Erro ao salvar sequência:', e);
@@ -339,7 +374,9 @@ function scRenderLista() {
   tbody.innerHTML = lista.map(p => `<tr>
       <td><strong>${seqEsc(p.product_code)}</strong></td>
       <td><small>${seqEsc(productDescriptions[p.product_code] || '-')}</small></td>
-      <td>${p.cores.map(c => `<span class="seq-mini-sw" title="${seqEsc(c.seq + '. ' + c.cor)}" style="background:${seqSwatchById(c)}"></span>`).join('')}
+      <td>${seqComVazias(p.cores).map(c => c.tipo === 'vazia'
+          ? `<span class="seq-mini-sw seq-sw-vazia" title="${c.seq}. estação vazia"></span>`
+          : `<span class="seq-mini-sw" title="${seqEsc(c.seq + '. ' + c.cor)}" style="background:${seqSwatchById(c, p.product_code)}"></span>`).join('')}
         <small style="margin-left:6px">${p.cores.length} cores</small></td>
       <td class="seq-list-actions">
         <button class="btn-small" onclick="scCarregar(${seqEsc(JSON.stringify(p.product_code))}); window.scrollTo({top:0,behavior:'smooth'})"><i class="fas fa-edit"></i> Editar</button>
@@ -382,8 +419,10 @@ async function saCarregar() {
         <br><button class="seq-small-btn" style="margin-top:10px" onclick="seqAbrirCadastro(${seqEsc(JSON.stringify(code))})">Abrir no Cadastro Sequência</button>`, 'var(--danger)');
       return;
     }
+    const seqEstacoes = seqComVazias(salvo.seq);   // inclui as estações vazias (números que faltam)
     saState = {
-      code, especiais, seq: salvo.seq,
+      code, especiais, seq: seqEstacoes,
+      ordem: seqEstacoes.map((_, i) => i),   // ordem real em que rodou (índices de seq); começa = cadastro
       opac: { obj: salvo.cab.opac_obj, min: salvo.cab.opac_min, max: salvo.cab.opac_max },
       tol: { dens: salvo.cab.dens_tol ?? SEQ_TOL_PADRAO.dens, tva: salvo.cab.tva_tol ?? SEQ_TOL_PADRAO.tva },
     };
@@ -404,10 +443,27 @@ function seqAbrirCadastro(code) {
 
 function saRender() {
   const st = saState;
-  document.getElementById('sa_body').innerHTML = st.seq.map((s, i) => `<tr id="sa_row_${i}">
-      <td data-label="Seq." class="seq-hide-m"><span class="seq-num">${s.seq}</span></td>
-      <td data-label="Cor" class="cor-cell"><span class="seq-cor"><span class="seq-num seq-mobile">${s.seq}</span>
-        <span class="color-sample" style="background:${seqSwatch(s, st.especiais)}"></span>${seqEsc(s.cor)}</span></td>
+  // aviso de ordem (criado uma vez, acima da tabela)
+  if (!document.getElementById('sa_ordem_msg')) {
+    const box = document.createElement('div');
+    box.id = 'sa_ordem_msg';
+    box.className = 'seq-ordem-msg';
+    const tabela = document.getElementById('sa_body').closest('.table-container');
+    tabela.parentNode.insertBefore(box, tabela);
+  }
+  const setas = i => `<span class="seq-mover"><button type="button" title="Rodou antes" onclick="saMover(${i},-1)">▲</button><button type="button" title="Rodou depois" onclick="saMover(${i},1)">▼</button></span>`;
+  document.getElementById('sa_body').innerHTML = st.ordem.map(i => { const s = st.seq[i];
+    if (s.tipo === 'vazia') return `<tr id="sa_row_${i}" class="seq-row-vazia">
+      <td data-label="Estação" class="seq-hide-m"><div class="seq-pos"><span class="seq-num" id="sa_pos_${i}"></span>${setas(i)}</div><div class="seq-cad" id="sa_cad_${i}"></div></td>
+      <td data-label="Cor" class="cor-cell"><span class="seq-cor"><span class="seq-num seq-mobile" id="sa_posm_${i}"></span>
+        <span class="color-sample seq-sw-vazia"></span><span class="seq-nome">ESTAÇÃO VAZIA<small class="seq-cad seq-mobile" id="sa_cadm_${i}"></small></span><span class="seq-mobile seq-mover-m">${setas(i)}</span></span></td>
+      <td class="seq-hide-m" colspan="5" style="text-align:center">${SEQ_DASH}</td>
+      <td class="seq-hide-m status-cell" id="sa_st_${i}">—</td>
+    </tr>`;
+    return `<tr id="sa_row_${i}">
+      <td data-label="Estação" class="seq-hide-m"><div class="seq-pos"><span class="seq-num" id="sa_pos_${i}"></span>${setas(i)}</div><div class="seq-cad" id="sa_cad_${i}"></div></td>
+      <td data-label="Cor" class="cor-cell"><span class="seq-cor"><span class="seq-num seq-mobile" id="sa_posm_${i}"></span>
+        <span class="color-sample" style="background:${seqSwatch(s, st.especiais)}"></span><span class="seq-nome">${seqEsc(s.cor)}<small class="seq-cad seq-mobile" id="sa_cadm_${i}"></small></span><span class="seq-mobile seq-mover-m">${setas(i)}</span></span></td>
       <td data-label="Densidade" class="${s.tipo === 'branco' ? 'seq-hide-m' : ''}">${s.tipo === 'branco' ? SEQ_DASH
         : `<span class="seq-padrao">Padrão ${seqF(s.dens_target, 2)}</span><input type="number" step="0.01" data-i="${i}" data-k="dens" placeholder="0.00" oninput="saAvaliar()">`}</td>
       <td data-label="% Ganho Pontos" class="${s.tipo === 'processo' ? '' : 'seq-hide-m'}">${s.tipo !== 'processo' ? SEQ_DASH
@@ -417,7 +473,8 @@ function saRender() {
       <td data-label="Dupla Face" class="seq-hide-m">${seqEsc(s.dupla_face || '—')}</td>
       <td data-label="Anilox / Nº / D. Face" class="seq-mobile">${seqEsc(s.anilox || '—')} / ${seqEsc(s.anilox_num || '—')} / ${seqEsc(s.dupla_face || '—')}</td>
       <td data-label="Status" class="status-cell" id="sa_st_${i}">—</td>
-    </tr>`).join('');
+    </tr>`; }).join('');
+  saAtualizarOrdem();
 
   const temBranco = st.seq.some(s => s.tipo === 'branco');
   document.getElementById('sa_props').style.display = temBranco ? 'block' : 'none';
@@ -432,6 +489,51 @@ function saRender() {
     if (e.key === 'Enter') { e.preventDefault(); if (campos[k + 1]) campos[k + 1].focus(); else el.blur(); }
   });
   saAvaliar();
+}
+
+// Muda a posição real de uma cor. Move as linhas no lugar (mantém o que já foi digitado).
+function saMover(i, d) {
+  const o = saState.ordem, p = o.indexOf(i), j = p + d;
+  if (p < 0 || j < 0 || j >= o.length) return;
+  [o[p], o[j]] = [o[j], o[p]];
+  const tbody = document.getElementById('sa_body');
+  o.forEach(k => tbody.appendChild(document.getElementById(`sa_row_${k}`)));
+  saAtualizarOrdem();
+}
+function saRestaurarOrdem() {
+  saState.ordem.sort((a, b) => a - b);
+  const tbody = document.getElementById('sa_body');
+  saState.ordem.forEach(k => tbody.appendChild(document.getElementById(`sa_row_${k}`)));
+  saAtualizarOrdem();
+}
+// Cores cuja posição real é diferente da do cadastro
+function saForaSequencia() {
+  const st = saState;
+  return st.ordem.map((i, p) => ({ cor: st.seq[i].cor, tipo: st.seq[i].tipo, cad: st.seq[i].seq, real: p + 1, i }))
+    .filter(x => x.tipo !== 'vazia' && x.cad !== x.real);
+}
+function saAtualizarOrdem() {
+  const st = saState;
+  st.ordem.forEach((i, p) => {
+    const s = st.seq[i], fora = s.tipo !== 'vazia' && s.seq !== p + 1;
+    document.getElementById(`sa_pos_${i}`).textContent = p + 1;
+    document.getElementById(`sa_posm_${i}`).textContent = p + 1;
+    const cad = fora ? `cadastro: ${s.seq}ª` : '';
+    document.getElementById(`sa_cad_${i}`).textContent = cad;
+    document.getElementById(`sa_cadm_${i}`).textContent = cad;
+    document.getElementById(`sa_row_${i}`).classList.toggle('seq-fora', fora);
+  });
+  const fora = saForaSequencia();
+  const box = document.getElementById('sa_ordem_msg');
+  if (!fora.length) {
+    box.className = 'seq-ordem-msg';
+    box.innerHTML = '<i class="fas fa-sort"></i> Ordem do cadastro. Se alguma cor rodou em outra posição, ajuste com ▲▼.';
+  } else {
+    box.className = 'seq-ordem-msg alerta';
+    box.innerHTML = `<i class="fas fa-exclamation-triangle"></i> <b>Fora da sequência cadastrada:</b> `
+      + fora.map(x => `${seqEsc(x.cor)} (cadastro ${x.cad}ª → rodou ${x.real}ª)`).join('; ')
+      + ` <button type="button" class="seq-small-btn btn-secondary" onclick="saRestaurarOrdem()">Voltar à ordem do cadastro</button>`;
+  }
 }
 
 function seqStatusCell(el, st) {
@@ -462,13 +564,20 @@ function saAvaliar() {
     seqStatusCell(document.getElementById('sa_opac_st'), opStatus);
   }
 
-  st.seq.forEach((s, i) => {
+  st.ordem.forEach((i, pos) => {
+    const s = st.seq[i];
     const med = {
-      seq: s.seq, cor: s.cor, tipo: s.tipo, product_color_id: s.product_color_id ?? null,
+      seq: pos + 1,              // posição em que realmente rodou
+      seq_padrao: s.seq,         // posição no cadastro
+      cor: s.cor, tipo: s.tipo, product_color_id: s.product_color_id ?? null,
       dens_padrao: s.dens_target ?? null, dens_medido: null,
       tva_padrao: s.tva_target ?? null, tva_medido: null,
       anilox: s.anilox ?? null, anilox_num: s.anilox_num ?? null, dupla_face: s.dupla_face ?? null, status: null,
     };
+    if (s.tipo === 'vazia') {      // registra a estação vazia para os resultados mostrarem a máquina como estava
+      r.medicoes.push({ seq: pos + 1, seq_padrao: s.seq, cor: 'VAZIA', tipo: 'vazia', status: null });
+      return;
+    }
     if (s.tipo === 'branco') {
       med.status = opStatus === 'ok' ? 'APROVADO' : opStatus === 'bad' ? 'REPROVADO' : null;
       seqStatusCell(document.getElementById(`sa_st_${i}`), opStatus);
@@ -546,7 +655,9 @@ async function saSalvar() {
     const { error } = await sb.from('apontamento_sequencia').insert([registro]);
     if (error) throw error;
 
-    seqMsg('sa_msg', `<i class="fas fa-check-circle"></i> INSPEÇÃO SALVA COM SUCESSO! Status: ${registro.status_geral}${r.falhas.length ? ' (' + seqEsc(r.falhas.join(', ')) + ')' : ''}`,
+    const foraSeq = saForaSequencia();
+    seqMsg('sa_msg', `<i class="fas fa-check-circle"></i> INSPEÇÃO SALVA COM SUCESSO! Status: ${registro.status_geral}${r.falhas.length ? ' (' + seqEsc(r.falhas.join(', ')) + ')' : ''}`
+      + (foraSeq.length ? `<br><span style="color:var(--warning)"><i class="fas fa-exclamation-triangle"></i> Registrado fora da sequência: ${seqEsc(foraSeq.map(x => x.cor).join(', '))}</span>` : ''),
       registro.status_geral === 'APROVADO' ? 'var(--success)' : 'var(--danger)');
 
     // limpa as medições para a próxima bobina (mantém produto e OP)
@@ -626,7 +737,7 @@ async function seqBuscarApontamentos({ inicio, fim, termo, op, asc } = {}) {
 
 async function srBuscar() {
   const tbody = document.getElementById('sr_body');
-  tbody.innerHTML = '<tr><td colspan="10" style="text-align:center">Buscando dados...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="11" style="text-align:center">Buscando dados...</td></tr>';
   const ini = document.getElementById('sr_inicio').value;
   const fim = document.getElementById('sr_fim').value;
   try {
@@ -638,7 +749,7 @@ async function srBuscar() {
     srRender();
   } catch (e) {
     console.error('Erro ao buscar resultados:', e);
-    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--danger)">Erro: ${seqEsc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;color:var(--danger)">Erro: ${seqEsc(e.message)}</td></tr>`;
   }
 }
 function srLimpar() {
@@ -648,7 +759,7 @@ function srLimpar() {
 
 function srRender() {
   const tbody = document.getElementById('sr_body');
-  if (!srDados.length) { tbody.innerHTML = '<tr><td colspan="10" style="text-align:center">Nenhuma inspeção encontrada.</td></tr>'; return; }
+  if (!srDados.length) { tbody.innerHTML = '<tr><td colspan="11" style="text-align:center">Nenhuma inspeção encontrada.</td></tr>'; return; }
   tbody.innerHTML = srDados.map((r, i) => {
     const fora = r.medicoes.filter(m => m.status === 'REPROVADO').map(m => m.tipo === 'branco' ? 'OPACIDADE' : m.cor);
     return `<tr>
@@ -656,6 +767,7 @@ function srRender() {
       <td>${seqEsc(r.op_number || '-')}</td>
       <td><b>${seqEsc(r.produto || '-')}</b>${r.origem === 'legado' ? ' <span class="seq-tag-legado">CMYK antigo</span>' : ''}</td>
       <td><small>${seqEsc(productDescriptions[r.product_code] || '-')}</small></td>
+      <td class="seq-seq-cell">${srSequenciaHtml(r)}</td>
       <td>${seqEsc(r.bobina_filha_id || '-')}</td>
       <td><small>${seqEsc(r.colorista || r.matricula || '-')}</small></td>
       <td class="status-cell ${r.status_geral === 'APROVADO' ? 'status-aprovado' : 'status-reprovado'}">${seqEsc(r.status_geral || '-')}</td>
@@ -663,16 +775,34 @@ function srRender() {
       <td class="seq-obs">${seqEsc(r.observacao || '')}${r.justification ? `<br><em>Justificativa: ${seqEsc(r.justification)}</em>` : ''}${!r.observacao && !r.justification ? '—' : ''}</td>
       <td><button class="seq-small-btn btn-secondary" onclick="srDetalhe(${i}, this)">Ver</button></td>
     </tr>
-    <tr id="sr_det_${i}" class="seq-detail" style="display:none"><td colspan="10"></td></tr>`;
+    <tr id="sr_det_${i}" class="seq-detail" style="display:none"><td colspan="11"></td></tr>`;
   }).join('');
 }
+
+// Sequência usada no apontamento, na ordem da máquina (o que foi gravado em medicoes)
+function srSequenciaHtml(r) {
+  if (!r.medicoes || !r.medicoes.length) return '—';
+  const meds = [...r.medicoes].sort((a, b) => (a.seq ?? 999) - (b.seq ?? 999));
+  const fora = meds.filter(srForaSeq);
+  return '<div class="seq-chips">' + meds.map(m => {
+    if (m.tipo === 'vazia') return `<span class="seq-chip vazia" title="${m.seq}ª - estação vazia"><b>${m.seq}</b><span class="seq-mini-sw seq-sw-vazia"></span>vazia</span>`;
+    const sw = seqSwatchById({ tipo: m.tipo, cor: m.cor, product_color_id: m.product_color_id }, r.product_code);
+    const titulo = `${m.seq != null ? m.seq + 'ª - ' : ''}${m.cor}${srForaSeq(m) ? ` - fora da sequência (cadastro ${m.seq_padrao}ª)` : ''}${m.status ? ' - ' + m.status : ''}`;
+    const cls = (m.status === 'REPROVADO' ? ' bad' : '') + (srForaSeq(m) ? ' fora' : '');
+    return `<span class="seq-chip${cls}" title="${seqEsc(titulo)}">${m.seq != null ? `<b>${m.seq}</b>` : ''}<span class="seq-mini-sw" style="background:${sw}"></span>${seqEsc(m.cor)}</span>`;
+  }).join('') + '</div>'
+    + (fora.length ? `<div class="seq-fora-msg"><i class="fas fa-exclamation-triangle"></i> Fora da sequência: ${fora.map(m => `${seqEsc(m.cor)} (cad. ${m.seq_padrao}ª → ${m.seq}ª)`).join('; ')}</div>` : '');
+}
+function srForaSeq(m) { return m.tipo !== 'vazia' && m.seq_padrao != null && m.seq != null && m.seq !== m.seq_padrao; }
 
 function srDetalhe(i, btn) {
   const tr = document.getElementById(`sr_det_${i}`);
   if (tr.style.display !== 'none') { tr.style.display = 'none'; btn.textContent = 'Ver'; return; }
   const r = srDados[i];
-  const linhas = r.medicoes.map(m => `<tr>
-      <td class="d">${m.seq ?? '—'}</td>
+  const linhas = [...r.medicoes].sort((a, b) => (a.seq ?? 999) - (b.seq ?? 999)).map(m => m.tipo === 'vazia'
+    ? `<tr class="seq-row-vazia"><td class="d">${m.seq}</td><td style="text-align:left"><span class="seq-cor"><span class="color-sample seq-sw-vazia" style="width:16px;height:16px"></span>ESTAÇÃO VAZIA</span></td><td colspan="6" class="d">—</td></tr>`
+    : `<tr>
+      <td class="d">${m.seq ?? '—'}${srForaSeq(m) ? ` <small style="color:var(--warning)">(cad. ${m.seq_padrao}ª)</small>` : ''}</td>
       <td style="text-align:left"><span class="seq-cor"><span class="color-sample" style="width:16px;height:16px;background:${seqSwatchById({ tipo: m.tipo, cor: m.cor, product_color_id: m.product_color_id }, r.product_code)}"></span>${seqEsc(m.cor)}</span></td>
       <td class="d">${m.tipo === 'branco' ? '—' : `${seqF(m.dens_medido, 2)} <small style="color:var(--text-light)">/ ${seqF(m.dens_padrao, 2)}</small>`}</td>
       <td class="d">${m.tipo !== 'processo' ? '—' : `${seqF(m.tva_medido, 1)}% <small style="color:var(--text-light)">/ ${seqF(m.tva_padrao, 0)}%</small>`}</td>
@@ -680,7 +810,7 @@ function srDetalhe(i, btn) {
       <td class="d status-cell ${m.status === 'APROVADO' ? 'status-aprovado' : m.status === 'REPROVADO' ? 'status-reprovado' : ''}">${m.status || '—'}</td>
     </tr>`).join('');
   tr.firstElementChild.innerHTML = `<div class="table-container" style="margin-top:0"><table>
-      <thead><tr><th>Seq.</th><th>Cor</th><th>Densidade (medido / padrão)</th><th>% Ganho (medido / padrão)</th><th>Anilox</th><th>Nº</th><th>Dupla Face</th><th>Status</th></tr></thead>
+      <thead><tr><th>Estação</th><th>Cor</th><th>Densidade (medido / padrão)</th><th>% Ganho (medido / padrão)</th><th>Anilox</th><th>Nº</th><th>Dupla Face</th><th>Status</th></tr></thead>
       <tbody>${linhas || '<tr><td colspan="8" style="text-align:center">Sem medições.</td></tr>'}</tbody></table></div>
       <div style="margin-top:8px;font-family:var(--font-mono);font-size:.8rem">Opacidade do branco: <b>${seqF(r.opacidade_medido, 1)}%</b></div>`;
   tr.style.display = '';
@@ -717,7 +847,7 @@ async function seqLaudoProcessoHtml(processData, productCode) {
   // agrupa medições por cor
   const porCor = {};
   processData.forEach(r => r.medicoes.forEach(m => {
-    if (m.tipo === 'branco') return;
+    if (m.tipo === 'branco' || m.tipo === 'vazia') return;
     const g = porCor[m.cor] = porCor[m.cor] || { cor: m.cor, tipo: m.tipo, dens: [], tva: [], densPad: null, tvaPad: null };
     if (m.dens_medido != null) g.dens.push(Number(m.dens_medido));
     if (m.tva_medido != null) g.tva.push(Number(m.tva_medido));

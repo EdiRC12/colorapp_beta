@@ -68,6 +68,38 @@ textarea.seq-textarea:focus { outline: none; border-color: var(--primary); box-s
 .seq-list-actions { text-align: right !important; white-space: nowrap; }
 .seq-list-actions button { width: auto; margin: 0 0 0 4px; }
 .seq-obs { font-family: var(--font-primary); font-size: .8rem; white-space: normal; max-width: 260px; }
+.seq-seq-cell { white-space: normal; min-width: 180px; max-width: 320px; }
+.seq-chips { display: flex; flex-wrap: wrap; gap: 3px; }
+.seq-chip { display: inline-flex; align-items: center; gap: 3px; font-family: var(--font-mono); font-size: .68rem; line-height: 1; white-space: nowrap;
+  border: 1px solid var(--border); border-radius: 4px; padding: 2px 5px 2px 3px; background: #fff; }
+.seq-chip b { color: var(--primary); font-size: .68rem; min-width: 10px; text-align: right; }
+.seq-chip .seq-mini-sw { width: 11px; height: 11px; margin: 0; border-radius: 2px; }
+.seq-chip.bad { border-color: var(--danger); color: var(--danger); background: #fff5f5; }
+.seq-chip.fora { border-color: var(--warning); background: #fff8e6; border-style: dashed; }
+.seq-chip.fora.bad { border-color: var(--danger); }
+.seq-fora-msg { margin-top: 4px; font-size: .7rem; color: #b26a00; font-family: var(--font-primary); }
+
+/* Apontamento: ordem real em que rodou */
+.seq-ordem-msg { font-size: .8rem; color: var(--text-light); margin: 0 0 8px; padding: 6px 10px; border-radius: 6px; background: var(--bg-light); }
+.seq-ordem-msg.alerta { color: #8a5300; background: #fff8e6; border: 1px solid var(--warning); }
+.seq-ordem-msg button { width: auto; margin: 0 0 0 8px; padding: 3px 10px; font-size: .72rem; }
+.seq-pos { display: flex; align-items: center; gap: 4px; justify-content: center; }
+.seq-mover { display: inline-flex; flex-direction: column; gap: 1px; }
+.seq-mover button { width: 18px; height: 14px; padding: 0; margin: 0; font-size: 8px; line-height: 1; border: 1px solid var(--border); background: #fff; color: var(--text-light); border-radius: 3px; cursor: pointer; }
+.seq-mover button:hover { background: var(--primary); color: #fff; border-color: var(--primary); }
+.seq-mover-m { margin-left: auto; }
+.seq-mover-m .seq-mover { flex-direction: row; gap: 4px; }
+.seq-mover-m .seq-mover button { width: 30px; height: 26px; font-size: 11px; }
+.seq-cad { font-size: .65rem; color: #b26a00; font-weight: 700; white-space: nowrap; }
+tr.seq-fora > td { background: #fff8e6 !important; }
+/* Estação vazia */
+.seq-sw-vazia { background: repeating-linear-gradient(45deg, #fff 0 3px, #ced4da 3px 5px) !important; border: 1px dashed #adb5bd !important; }
+tr.seq-row-vazia > td { background: #f8f9fa !important; color: var(--text-light); }
+tr.seq-row-vazia .seq-cor { font-weight: 500; font-style: italic; letter-spacing: .05em; }
+.seq-add-vazia { border-style: dashed !important; color: var(--text-light) !important; }
+.seq-chip.vazia { color: var(--text-light); border-style: dashed; background: #f8f9fa; font-style: italic; }
+.seq-estacoes { align-self: center; margin-left: 6px; font-family: var(--font-mono); font-size: .72rem; color: var(--text-light); white-space: nowrap; }
+.seq-estacoes.cheia { color: var(--danger); font-weight: 700; }
 .seq-tag-legado { font-size: .65rem; background: var(--bg-light); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; color: var(--text-light); }
 .seq-detail td { background: #fafbfc; padding: 10px 15px 20px; }
 .seq-detail table { font-size: .8rem; background: #fff; }
@@ -95,4 +127,10 @@ textarea.seq-textarea:focus { outline: none; border-color: var(--primary); box-s
   .seq-stack .seq-padrao { display: inline; margin: 0 8px 0 0; }
   .seq-stack .seq-empty td { justify-content: center; }
   .seq-stack .seq-empty td::before { content: none; }
+  /* setas de ordem no celular: ficam à direita sem empurrar para fora do cartão */
+  .seq-stack td.cor-cell .seq-cor { flex: 1; min-width: 0; }
+  .seq-stack td.cor-cell .seq-nome { flex: 1; min-width: 0; white-space: normal; text-align: left; line-height: 1.2; }
+  .seq-stack span.seq-mover-m { display: inline-flex; flex-shrink: 0; }
+  .seq-stack small.seq-cad.seq-mobile { display: block; }
+  .seq-stack small.seq-cad.seq-mobile:empty { display: none; }
 }

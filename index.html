@@ -15,15 +15,15 @@
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
 
-  <link rel="stylesheet" href="style.css?v=20261211">
-  <link rel="stylesheet" href="sequencia.css?v=20261211">
+  <link rel="stylesheet" href="style.css?v=20261211d">
+  <link rel="stylesheet" href="sequencia.css?v=20261211d">
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
-  <script src="profiles.js?v=20261211"></script>
+  <script src="profiles.js?v=20261211d"></script>
 
   <!-- MODIFICAÇÃO: CSS para o novo layout otimizado dos botões -->
   <style>
@@ -1021,7 +1021,7 @@
         <div class="table-container">
           <table class="seq-table seq-stack">
             <thead><tr>
-              <th>Seq.</th><th class="cor-cell">Cor</th><th>Densidade</th><th>% Ganho Pontos</th>
+              <th>Estação</th><th class="cor-cell">Cor</th><th>Densidade</th><th>% Ganho Pontos</th>
               <th>Anilox</th><th>Nº</th><th>Dupla Face</th><th>Status</th>
             </tr></thead>
             <tbody id="sa_body"></tbody>
@@ -1074,10 +1074,10 @@
       <div class="table-container">
         <table>
           <thead><tr>
-            <th>Data</th><th>OP</th><th>Produto</th><th>Descrição</th><th>Bobina Filha</th><th>Colorista</th>
+            <th>Data</th><th>OP</th><th>Produto</th><th>Descrição</th><th>Sequência</th><th>Bobina Filha</th><th>Colorista</th>
             <th>Status</th><th>Fora do padrão</th><th>Observações</th><th></th>
           </tr></thead>
-          <tbody id="sr_body"><tr><td colspan="10" style="text-align:center">Carregando dados...</td></tr></tbody>
+          <tbody id="sr_body"><tr><td colspan="11" style="text-align:center">Carregando dados...</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -1220,7 +1220,7 @@
         <div class="table-container">
           <table class="seq-table seq-stack">
             <thead><tr>
-              <th class="seq-hide-m"></th><th>Seq.</th><th class="cor-cell">Cor</th>
+              <th class="seq-hide-m"></th><th>Estação</th><th class="cor-cell">Cor</th>
               <th>L</th><th>A</th><th>B</th>
               <th>Densidade</th><th>% Ganho Pontos</th><th>Anilox</th><th>Nº</th><th>Dupla Face</th><th></th>
             </tr></thead>
@@ -1465,8 +1465,8 @@
   </style>
 
   <!-- Chamada para o arquivo JavaScript principal -->
-  <script src="index.js?v=20261211" defer></script>
-  <script src="sequencia.js?v=20261211" defer></script>
+  <script src="index.js?v=20261211d" defer></script>
+  <script src="sequencia.js?v=20261211d" defer></script>
 </body>
 
 </html>
