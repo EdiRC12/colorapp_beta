@@ -10,6 +10,10 @@ FROM nginx:alpine
 # Isso inclui seu index.html, index.js, e as pastas 'src' e 'public'.
 COPY . /usr/share/nginx/html
 
+# 2b. Configuração do Nginx: o navegador sempre confere se há versão nova
+# dos arquivos (evita abrir o HTML novo com um JS antigo guardado em cache)
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+
 # 3. Expor a Porta
 # Informamos que o container vai escutar na porta 80. O Railway vai
 # automaticamente direcionar o tráfego da internet para esta porta.
