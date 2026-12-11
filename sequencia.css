@@ -1,0 +1,98 @@
+/* ============================================================
+   SEQUÊNCIA DE CORES — complemento do style.css original
+   (Cadastro / Apontamento / Resultados)
+   ============================================================ */
+
+.env-banner {
+  font-family: var(--font-mono); font-size: .75rem; text-align: center; color: #856404;
+  background: #fff3cd; border: 1px solid #ffeeba; border-radius: 6px; padding: 6px; margin-bottom: 15px;
+}
+
+.seq-desc { font-family: var(--font-mono); color: var(--text-light); font-size: .9rem; margin: -15px 0 20px; }
+.seq-hidden { display: none; }
+
+/* --- Botões para montar a sequência --- */
+.seq-add-label { font-family: var(--font-mono); font-size: .7rem; color: var(--text-light); text-transform: uppercase; margin: 12px 0 6px; }
+.seq-add-colors { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.seq-add-btn {
+  display: inline-flex; align-items: center; gap: 8px; width: auto; margin: 0;
+  background: var(--bg-card); color: var(--text-dark); border: 1px solid var(--border);
+  font-family: var(--font-mono); font-size: .8rem; padding: 8px 12px; box-shadow: none; text-transform: none; letter-spacing: 0;
+}
+.seq-add-btn:hover { background: var(--bg-card); border-color: var(--primary); color: var(--primary); }
+.seq-add-btn:disabled { background: var(--bg-light); color: #adb5bd; border-color: var(--border); }
+.seq-add-btn .color-sample { width: 20px; height: 20px; border-radius: 4px; margin: 0; }
+.seq-custom-add { display: flex; gap: 8px; max-width: 420px; }
+.seq-custom-add input { padding: 8px 12px; }
+.seq-custom-add button { width: auto; margin: 0; padding: 8px 16px; }
+
+/* --- Tabela no formato da folha "Controle Aprovação de Cores" --- */
+.seq-table td, .seq-table th { text-align: center; padding: 8px; }
+.seq-table td.cor-cell, .seq-table th.cor-cell { text-align: left; }
+.seq-table input[type="number"], .seq-table input[type="text"] {
+  padding: 6px 8px; font-size: .85rem; width: 80px; text-align: center; margin: 0;
+}
+.seq-cor { display: flex; align-items: center; gap: 10px; font-weight: 600; white-space: nowrap; }
+.seq-cor .color-sample { margin: 0; }
+.seq-num { font-weight: 700; color: var(--primary); }
+.seq-muted { color: #ced4da; }
+.seq-lab { display: block; font-size: .68rem; color: var(--text-light); font-weight: 400; }
+.seq-actions { white-space: nowrap; }
+.seq-actions button { width: auto; margin: 0 2px; padding: 4px 8px; font-size: .75rem; box-shadow: none; }
+.seq-drag { cursor: grab; color: #adb5bd; }
+tr.seq-dragging { opacity: .4; }
+tr.seq-drop td { border-top: 2px solid var(--primary); }
+.seq-padrao { display: block; font-size: .7rem; color: var(--text-light); margin-bottom: 3px; }
+.seq-table input.ok, .seq-props input.ok { border-color: var(--success); background: #f0fff8; }
+.seq-table input.bad, .seq-props input.bad { border-color: var(--danger); background: #fff0f2; }
+.seq-empty td { color: var(--text-light); padding: 25px; font-style: italic; text-align: center !important; }
+.seq-props td, .seq-props th { text-align: center; }
+.seq-props td:first-child, .seq-props th:first-child { text-align: left; }
+.seq-props input { padding: 6px 8px; width: 90px; text-align: center; margin: 0; }
+.seq-save { margin-top: 30px; }
+.seq-fix-row { display: flex; align-items: center; gap: 8px; margin: -15px 0 20px; }
+.seq-fix-row input { width: auto; }
+.seq-fix-row label { margin: 0; text-transform: none; font-family: var(--font-primary); color: var(--text-dark); font-size: .85rem; }
+.seq-colorista { font-weight: 700; font-size: .85rem; margin-top: 4px; }
+#seq-apontamento-tab .search-controls { align-items: flex-start; }
+
+textarea.seq-textarea {
+  padding: 12px 15px; border: 1px solid var(--border); border-radius: 6px; font-size: .95rem;
+  font-family: var(--font-mono); color: var(--text-dark); width: 100%; resize: vertical;
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+textarea.seq-textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(36, 99, 235, .2); }
+
+/* --- Lista de sequências e resultados --- */
+.seq-mini-sw { display: inline-block; width: 16px; height: 16px; border-radius: 3px; border: 1px solid var(--border); vertical-align: middle; margin-right: 3px; }
+.seq-list-actions { text-align: right !important; white-space: nowrap; }
+.seq-list-actions button { width: auto; margin: 0 0 0 4px; }
+.seq-obs { font-family: var(--font-primary); font-size: .8rem; white-space: normal; max-width: 260px; }
+.seq-tag-legado { font-size: .65rem; background: var(--bg-light); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; color: var(--text-light); }
+.seq-detail td { background: #fafbfc; padding: 10px 15px 20px; }
+.seq-detail table { font-size: .8rem; background: #fff; }
+.seq-detail th, .seq-detail td.d { padding: 6px 8px; text-align: center; }
+.seq-small-btn { width: auto; margin: 0; padding: 4px 10px; font-size: .75rem; }
+
+.seq-mobile { display: none; }
+
+/* ===== Celular: tabelas viram cartões (mesmo breakpoint do style.css) ===== */
+@media (max-width: 767px) {
+  .seq-stack thead { display: none; }
+  .seq-stack, .seq-stack tbody, .seq-stack tr, .seq-stack td { display: block; width: 100%; }
+  .seq-stack tr { border-bottom: 2px solid var(--border); padding: 8px 0; }
+  .seq-stack td { display: flex; justify-content: space-between; align-items: center; border: none; padding: 6px 12px; text-align: right; }
+  .seq-stack td::before {
+    content: attr(data-label); font-family: var(--font-mono); font-size: .7rem; color: var(--text-light);
+    text-transform: uppercase; text-align: left; margin-right: 10px;
+  }
+  .seq-stack td.cor-cell { font-size: 1rem; background: var(--bg-light); justify-content: flex-start; }
+  .seq-stack td.cor-cell::before, .seq-stack td.seq-actions::before { content: none; }
+  .seq-stack td.seq-actions { justify-content: flex-end; gap: 6px; }
+  .seq-stack td.seq-hide-m { display: none; }
+  .seq-stack td.seq-mobile { display: flex; }
+  .seq-stack span.seq-mobile { display: inline; }
+  .seq-stack .seq-padrao { display: inline; margin: 0 8px 0 0; }
+  .seq-stack .seq-empty td { justify-content: center; }
+  .seq-stack .seq-empty td::before { content: none; }
+}

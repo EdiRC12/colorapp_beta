@@ -5,7 +5,6 @@ const sb = window.supabase.createClient(supabaseUrl, supabaseKey);
 
 let productsdb = [];
 let pantonedb = [];
-let processStandardsdb = [];
 let selectedcolor = null;
 let paintStandardsDb = [];
 let allPaintInspections = [];
@@ -77,8 +76,8 @@ async function checkLastInspectionStatus(tableName, product, op) {
   try {
     const statusCol = tableName === "color_inspections" ? "status" : "status_geral";
     let query = sb.from(tableName)
-      .select(`${statusCol}, bobina`)
-      .eq(tableName === "color_inspections" ? "product" : "produto", product);
+      .select(tableName === "color_inspections" ? `${statusCol}, bobina` : statusCol)
+      .eq(tableName === "color_inspections" ? "product" : (tableName === "apontamento_sequencia" ? "product_code" : "produto"), product);
 
     // Tratar filtro de OP
     const opColumn = tableName === "color_inspections" ? "op" : "op_number";
@@ -247,8 +246,8 @@ function saveOpState() {
   const fixarMatriculaCheckbox = document.getElementById("fixarmatricula");
 
   // Campos do Processo (CMYK)
-  const pcMatriculaInput = document.getElementById("pc_matricula");
-  const pcFixarMatriculaCheckbox = document.getElementById("pc_fixarmatricula");
+  const pcMatriculaInput = document.getElementById("sa_matricula");
+  const pcFixarMatriculaCheckbox = document.getElementById("sa_fixarmatricula");
 
   if (opInput && fixarOpCheckbox) {
     localStorage.setItem('savedOp', opInput.value);
@@ -291,12 +290,12 @@ function loadOpState() {
   // Carregamento de Matrícula (Processo)
   const savedPcMatricula = localStorage.getItem('savedPcMatricula');
   const isPcMatriculaFixed = localStorage.getItem('isPcMatriculaFixed') === 'true';
-  const pcMatriculaInput = document.getElementById("pc_matricula");
-  const pcFixarMatriculaCheckbox = document.getElementById("pc_fixarmatricula");
+  const pcMatriculaInput = document.getElementById("sa_matricula");
+  const pcFixarMatriculaCheckbox = document.getElementById("sa_fixarmatricula");
   if (pcMatriculaInput && pcFixarMatriculaCheckbox) {
     if (savedPcMatricula) pcMatriculaInput.value = savedPcMatricula;
     pcFixarMatriculaCheckbox.checked = isPcMatriculaFixed;
-    if (savedPcMatricula) lookupColorista('pc_matricula', 'pc_colorista_nome');
+    if (savedPcMatricula) lookupColorista('sa_matricula', 'sa_colorista_nome');
   }
 }
 
@@ -328,16 +327,15 @@ function showTab(tabId) {
       if (pantonedb.length === 0) loadpantones();
       break;
 
-    case 'database-process':
-      fetchAndDisplayProcessInspections();
+    case 'seq-resultados':
+      srBuscar();
       break;
     case 'pantone-search':
       if (pantonedb.length === 0) loadpantones();
       break;
 
-    case 'process-register':
-      loadProcessStandardsDb();
-      resetProcessRegisterTable(); // Garante que volta ao CMYK padrão ao entrar
+    case 'seq-cadastro':
+      scCarregarLista();
       break;
     case 'profiles-history':
       populateProfileSelector();
@@ -435,81 +433,7 @@ function searchOnlyDescriptionManager() {
 }
 
 // Listener simplificado para o Cadastro CMYK (apenas visual)
-document.getElementById('reg_proc_product_code').addEventListener('input', (e) => {
-  const code = e.target.value.trim();
-  const descDisplay = document.getElementById('cmyk_desc_display');
-  if (descDisplay) {
-    descDisplay.textContent = productDescriptions[code] || "";
-  }
-});
-
 // NOVO: Função para o botão de Pesquisar no Cadastro CMYK
-async function searchProcessStandardsTab() {
-  const code = document.getElementById('reg_proc_product_code').value.trim();
-  if (!code) {
-    alert("Digite um código para pesquisar.");
-    return;
-  }
-
-  const msgEl = document.getElementById("processRegisterMessage");
-  msgEl.textContent = "Pesquisando...";
-  msgEl.style.color = "var(--primary)";
-
-  // Verifica se existe no banco de padrões localmente
-  const existsLocal = processStandardsdb.some(p => String(p.product_code).trim() === String(code).trim());
-
-  if (existsLocal) {
-    await editProcessProduct(code);
-    msgEl.textContent = "Padrões carregados com sucesso!";
-    msgEl.style.color = "var(--success)";
-  } else {
-    // Fallback: tentar direto no banco com busca flexível
-    try {
-      // Tenta busca exata primeiro, depois busca parcial se falhar
-      let { data, error } = await sb.from("process_standards")
-        .select("product_code")
-        .ilike("product_code", code) // ilike é case-insensitive e mais flexível em alguns drivers
-        .limit(1);
-
-      if (error) {
-        console.error("Erro na busca fallback:", error);
-        msgEl.textContent = `Erro na pesquisa: ${error.message}`;
-        msgEl.style.color = "var(--danger)";
-        return;
-      }
-
-      // Se não achou com ilike exato, tenta conter (caso haja espaços invisíveis no banco)
-      if (!data || data.length === 0) {
-        const resp = await sb.from("process_standards")
-          .select("product_code")
-          .ilike("product_code", `%${code}%`)
-          .limit(1);
-        data = resp.data;
-      }
-
-      if (data && data.length > 0) {
-        // Se achou no banco mas não no cache, o cache está desatualizado
-        const actualCode = data[0].product_code;
-        await editProcessProduct(actualCode);
-        msgEl.textContent = "Padrões carregados (Sincronizado com Banco)!";
-        msgEl.style.color = "var(--success)";
-        // Força atualização do cache local
-        loadProcessStandardsDb();
-        return;
-      }
-    } catch (e) {
-      console.error("Exceção na pesquisa fallback:", e);
-      msgEl.textContent = `Erro inesperado: ${e.message}`;
-      msgEl.style.color = "var(--danger)";
-      return;
-    }
-
-    resetProcessRegisterTable(true);
-    msgEl.textContent = `Nenhum padrão encontrado para o código [${code}].`;
-    msgEl.style.color = "var(--warning)";
-  }
-}
-
 // NOVO: Função para salvar descrição pela nova aba
 async function saveOnlyDescriptionManager() {
   const code = document.getElementById("manager_product_code").value.trim();
@@ -1356,518 +1280,6 @@ function updateinputcolorsample() {
   updateColorSample(document.getElementById("bestmatch-input-sample"), l1, a1, b1);
 }
 
-const processControlStandards = {
-  densities: [],
-  tva50: [
-    { color: 'Cyan', id_prefix: 'tva_c50', min: 64, target: 69, max: 74 },
-    { color: 'Magenta', id_prefix: 'tva_m50', min: 64, target: 69, max: 74 },
-    { color: 'Yellow', id_prefix: 'tva_y50', min: 64, target: 69, max: 74 },
-    { color: 'Black', id_prefix: 'tva_k50', min: 64, target: 69, max: 74 }
-  ],
-  opacity: [
-    { item: 'Opacidade Tinta Branca', id_prefix: 'opacity_white', min: 50, target: 52, max: 56 }
-  ]
-};
-function populateProfileSelector() {
-  const selector = document.getElementById('pc_profile_select');
-  selector.innerHTML = '<option value="">-- Selecione um Perfil --</option>';
-  if (typeof allProfileData === 'undefined' || Object.keys(allProfileData).length === 0) {
-    console.error("A variável 'allProfileData' não foi carregada. Verifique o arquivo profiles.js e a sua conexão.");
-    return;
-  }
-  Object.keys(allProfileData).sort().forEach(profileName => {
-    const option = document.createElement('option');
-    option.value = profileName;
-    option.textContent = profileName;
-    selector.appendChild(option);
-  });
-}
-async function loadProcessStandardsForProduct(productCode) {
-  const profileNoteDensities = document.getElementById('current_profile_note_densities');
-  const cardsWrapper = document.getElementById('inspection_cards_wrapper');
-  cardsWrapper.innerHTML = '';
-
-  if (!productCode) {
-    profileNoteDensities.textContent = 'Digite o código do produto para carregar os padrões.';
-    return;
-  }
-
-  try {
-    const { data, error } = await sb.from("process_standards").select("*").eq("product_code", productCode);
-    if (error || !data || data.length === 0) {
-      profileNoteDensities.textContent = `Padrão não encontrado para o código: ${productCode}`;
-      profileNoteDensities.style.color = 'var(--danger)';
-      return;
-    }
-
-    processControlStandards.densities = [];
-    processControlStandards.tva50 = [];
-    processControlStandards.opacity = [];
-
-    const safeFix = (val, prec) => (val !== null && val !== undefined && !isNaN(val)) ? val.toFixed(prec) : "-";
-
-    data.forEach((row, index) => {
-      // Pega opacidade apenas do primeiro registro ou se for o Branco
-      if (index === 0) {
-        processControlStandards.opacity = [
-          {
-            item: 'Opacidade Tinta Branca',
-            id_prefix: 'opacity_white',
-            min: row.opac_min,
-            target: row.opac_target,
-            max: row.opac_max
-          }
-        ];
-      }
-
-      const idSuffix = row.color_name.toLowerCase().replace(/\s+/g, '_');
-      const equipInfo = `ANILOX: ${row.anilox || '-'} | Nº: ${row.anilox_num || '-'} | Dupla Face: ${row.dupla_face || '-'}`;
-
-      processControlStandards.densities.push({
-        color: row.color_name,
-        id_prefix: `dens_${idSuffix}`,
-        min: row.dens_min,
-        target: row.dens_target,
-        max: row.dens_max,
-        anilox: row.anilox,
-        anilox_num: row.anilox_num,
-        dupla_face: row.dupla_face
-      });
-
-      processControlStandards.tva50.push({
-        color: row.color_name,
-        id_prefix: `tva_${idSuffix}`,
-        min: row.tva_min,
-        target: row.tva_target,
-        max: row.tva_max
-      });
-
-      // Gerar Cartão de Inspeção Premium
-      const card = document.createElement('div');
-      card.className = 'inspection-card pending';
-      card.id = `inspection_card_${idSuffix}`;
-
-      let headerClass = `card-${row.color_name.toLowerCase()}`;
-      // Map standard names to our CSS classes if they match
-      if (['cyan', 'magenta', 'yellow', 'black'].includes(row.color_name.toLowerCase())) {
-        card.classList.add(`card-border-${row.color_name.toLowerCase()}`); // Optional: add border color
-      } else {
-        card.classList.add('card-border-special');
-      }
-
-      card.innerHTML = `
-        <div class="inspection-card-header" style="background: var(--${row.color_name.toLowerCase()}, #7f8c8d)">
-          <div class="color-name"><i class="fas fa-palette"></i> ${row.color_name}</div>
-          <div class="status-indicator" id="status_label_${idSuffix}">Pendente</div>
-        </div>
-        <div class="inspection-card-body">
-          <div class="inspection-section">
-            <div class="inspection-section-title"><i class="fas fa-tint"></i> Densitometria</div>
-            <div class="inspection-row">
-              <div class="inspection-field">
-                <label>Alvo: ${safeFix(row.dens_min, 2)} - ${safeFix(row.dens_max, 2)}</label>
-                <div class="target-val">${safeFix(row.dens_target, 2)}</div>
-              </div>
-              <div class="inspection-field">
-                <label>Medido</label>
-                <input type="number" step="0.01" id="dens_${idSuffix}_measured" placeholder="0.00" 
-                  oninput="updateInspectionStatus('${idSuffix}')">
-              </div>
-            </div>
-          </div>
-
-          <div class="inspection-section">
-            <div class="inspection-section-title"><i class="fas fa-chart-line"></i> TVA % (50%)</div>
-            <div class="inspection-row">
-              <div class="inspection-field">
-                <label>Alvo: ${safeFix(row.tva_min, 1)}% - ${safeFix(row.tva_max, 1)}%</label>
-                <div class="target-val">${safeFix(row.tva_target, 1)}%</div>
-              </div>
-              <div class="inspection-field">
-                <label>Medido (%)</label>
-                <input type="number" step="0.1" id="tva_${idSuffix}_measured" placeholder="0.0"
-                  oninput="updateInspectionStatus('${idSuffix}')">
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="inspection-card-footer">
-          <i class="fas fa-info-circle"></i> ${equipInfo}
-        </div>
-      `;
-      cardsWrapper.appendChild(card);
-    });
-
-    populateFixedTables(); // Agora gera o cartão de opacidade
-    profileNoteDensities.textContent = `Padrões carregados para o produto: ${productCode}`;
-    profileNoteDensities.style.color = 'var(--text-light)';
-
-  } catch (e) {
-    console.error("Erro ao carregar padrões:", e);
-    profileNoteDensities.textContent = "Erro ao buscar padrões no banco de dados.";
-  }
-}
-
-function updateInspectionStatus(idSuffix) {
-  const densInput = document.getElementById(`dens_${idSuffix}_measured`);
-  const tvaInput = document.getElementById(`tva_${idSuffix}_measured`);
-  const card = document.getElementById(`inspection_card_${idSuffix}`);
-  const statusLabel = document.getElementById(`status_label_${idSuffix}`);
-
-  if (!densInput || !tvaInput || !card) return;
-
-  const densVal = parseFloat(densInput.value);
-  const tvaVal = parseFloat(tvaInput.value);
-
-  // Encontrar os padrões corretos
-  const densStd = processControlStandards.densities.find(d => d.id_prefix === `dens_${idSuffix}`);
-  const tvaStd = processControlStandards.tva50.find(t => t.id_prefix === `tva_${idSuffix}`);
-
-  if (isNaN(densVal) && isNaN(tvaVal)) {
-    card.className = 'inspection-card pending';
-    statusLabel.textContent = 'Pendente';
-    return;
-  }
-
-  let densPass = true;
-  if (!isNaN(densVal)) {
-    densPass = (densVal >= densStd.min && densVal <= densStd.max);
-  }
-
-  let tvaPass = true;
-  if (!isNaN(tvaVal)) {
-    tvaPass = (tvaVal >= tvaStd.min && tvaVal <= tvaStd.max);
-  }
-
-  if (densPass && tvaPass) {
-    card.className = 'inspection-card pass';
-    statusLabel.textContent = 'OK';
-  } else {
-    card.className = 'inspection-card fail';
-    statusLabel.textContent = 'Fora do Padrão';
-  }
-}
-
-function populateFixedTables() {
-  const wrapper = document.getElementById('opacity_inspection_wrapper');
-  wrapper.innerHTML = '';
-  const safeFix = (val, prec) => (val !== null && val !== undefined && !isNaN(val)) ? val.toFixed(prec) : "-";
-
-  processControlStandards.opacity.forEach(item => {
-    const card = document.createElement('div');
-    card.className = 'inspection-card pending';
-    card.id = `inspection_card_opacity`;
-    card.style.maxWidth = "400px";
-    card.style.margin = "0 auto";
-
-    card.innerHTML = `
-      <div class="inspection-card-header" style="background: #2c3e50">
-        <div class="color-name"><i class="fas fa-eye-slash"></i> Opacidade do Branco</div>
-        <div class="status-indicator" id="status_label_opacity">Pendente</div>
-      </div>
-      <div class="inspection-card-body">
-        <div class="inspection-section">
-          <div class="inspection-section-title"><i class="fas fa-percentage"></i> Medição de Opacidade</div>
-          <div class="inspection-row">
-            <div class="inspection-field">
-              <label>Alvo: ${safeFix(item.min, 0)}% - ${safeFix(item.max, 0)}%</label>
-              <div class="target-val">${safeFix(item.target, 0)}%</div>
-            </div>
-            <div class="inspection-field">
-              <label>Medido (%)</label>
-              <input type="number" step="0.1" id="${item.id_prefix}_measured" placeholder="0.0"
-                oninput="updateOpacityStatus()">
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-    wrapper.appendChild(card);
-  });
-}
-
-function updateOpacityStatus() {
-  const input = document.getElementById('opacity_white_measured');
-  const card = document.getElementById('inspection_card_opacity');
-  const statusLabel = document.getElementById('status_label_opacity');
-
-  if (!input || !card) return;
-
-  const val = parseFloat(input.value);
-  const std = processControlStandards.opacity[0];
-
-  if (isNaN(val)) {
-    card.className = 'inspection-card pending';
-    statusLabel.textContent = 'Pendente';
-    return;
-  }
-
-  if (val >= std.min && val <= std.max) {
-    card.className = 'inspection-card pass';
-    statusLabel.textContent = 'OK';
-  } else {
-    card.className = 'inspection-card fail';
-    statusLabel.textContent = 'Fora do Padrão';
-  }
-}
-async function handleVerificationAndSave() {
-  const button = document.getElementById('verifyAndSaveButton');
-  const globalMessage = document.getElementById('processControlGlobalMessage');
-  const productName = document.getElementById('pc_product_name').value.trim();
-  const opNumber = document.getElementById('pc_op_number').value.trim();
-  const daughterCoilId = document.getElementById('pc_daughter_coil_id').value.trim();
-
-  let overallStatusIsGood = true;
-  let anyFieldFilled = false;
-  globalMessage.textContent = '';
-  globalMessage.style.display = 'none';
-
-  // Validação de Campos Obrigatórios de Rastreabilidade
-  if (!productName || !opNumber || !daughterCoilId) {
-    globalMessage.textContent = 'Erro: Produto, OP e ID da Bobina são obrigatórios para salvar a inspeção.';
-    globalMessage.style.color = 'var(--active-red)';
-    globalMessage.style.display = 'block';
-    return;
-  }
-
-  const getMeasurement = (id) => {
-    const input = document.getElementById(id);
-    if (!input || input.value.trim() === '') return { value: null, filled: false };
-    anyFieldFilled = true;
-    const num = parseFloat(input.value.replace(',', '.'));
-    return { value: num, filled: true };
-  };
-
-  // 1. Validar Cores (Densidade e TVA)
-  processControlStandards.densities.forEach(densityItem => {
-    const tvaItem = processControlStandards.tva50.find(t => t.id_prefix === `tva_${densityItem.id_prefix.split('_')[1]}`);
-    const idSuffix = densityItem.id_prefix.split('_')[1];
-
-    const densMeasurement = getMeasurement(`dens_${idSuffix}_measured`);
-    const tvaMeasurement = getMeasurement(`tva_${idSuffix}_measured`);
-
-    let densPass = true;
-    if (densMeasurement.filled) {
-      densPass = (densMeasurement.value >= densityItem.min && densMeasurement.value <= densityItem.max);
-    }
-
-    let tvaPass = true;
-    if (tvaMeasurement.filled) {
-      tvaPass = (tvaMeasurement.value >= tvaItem.min && tvaMeasurement.value <= tvaItem.max);
-    }
-
-    if (densMeasurement.filled || tvaMeasurement.filled) {
-      if (!densPass || !tvaPass) {
-        overallStatusIsGood = false;
-      }
-    }
-  });
-
-  // 2. Validar Opacidade
-  processControlStandards.opacity.forEach(item => {
-    const opacityMeasurement = getMeasurement(`${item.id_prefix}_measured`);
-    if (opacityMeasurement.filled) {
-      const opacityOk = (opacityMeasurement.value >= item.min && opacityMeasurement.value <= item.max);
-      if (!opacityOk) overallStatusIsGood = false;
-    }
-  });
-
-  if (!anyFieldFilled) {
-    globalMessage.textContent = 'Nenhum valor medido informado para verificação.';
-    globalMessage.style.color = 'var(--text-light)';
-    globalMessage.style.display = 'block';
-    return;
-  }
-
-  button.disabled = true;
-  button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> SALVANDO...';
-
-  const getNumericValue = (id) => {
-    const el = document.getElementById(id);
-    if (!el || el.value.trim() === '') return null;
-    return parseFloat(el.value.replace(',', '.'));
-  };
-
-  const pcMatricula = document.getElementById('pc_matricula').value.trim() || null;
-  const pcColoristaInfo = pcMatricula ? coloristasDb[pcMatricula] : null;
-  const pcColoristaNome = pcColoristaInfo ? pcColoristaInfo.nome : null;
-
-  const inspectionData = {
-    perfil_densidade: "PADRÃO DINÂMICO",
-    produto: productName,
-    op_number: opNumber,
-    bobina_filha_id: daughterCoilId,
-    status_geral: overallStatusIsGood ? 'APROVADO' : 'REPROVADO',
-    matricula: pcMatricula,
-    colorista: pcColoristaNome,
-    // Mapeamento legado
-    densidade_c_medido: getNumericValue('dens_cyan_measured'),
-    densidade_m_medido: getNumericValue('dens_magenta_measured'),
-    densidade_y_medido: getNumericValue('dens_yellow_measured'),
-    densidade_k_medido: getNumericValue('dens_black_measured'),
-    tva_c_medido: getNumericValue('tva_cyan_measured'),
-    tva_m_medido: getNumericValue('tva_magenta_measured'),
-    tva_y_medido: getNumericValue('tva_yellow_measured'),
-    tva_k_medido: getNumericValue('tva_black_measured'),
-    opacidade_branco_medido: getNumericValue('opacity_white_measured'),
-    // Dados Dinâmicos
-    medicoes_json: processControlStandards.densities.map(d => {
-      const suf = d.id_prefix.split('_')[1];
-      return {
-        cor: d.color,
-        dens: getNumericValue(`dens_${suf}_measured`),
-        tva: getNumericValue(`tva_${suf}_measured`),
-        anilox: d.anilox,
-        dupla: d.dupla_face
-      };
-    })
-  };
-
-  if (inspectionData.status_geral === 'REPROVADO') {
-    const lastStatus = await checkLastInspectionStatus("inspecoes_processo", productName, opNumber);
-
-    if (lastStatus === 'REPROVADO') {
-      // MODAL OBRIGATÓRIO DE PROCESSO
-      inspectionData.justification = await showRequiredJustificationModal(
-        "🚨 SEGUNDA REPROVAÇÃO DE PROCESSO!",
-        "Esta OP já teve uma reprovação de processo anterior. Descreva a ação tomada para corrigir os valores de Densidade/TVA:"
-      );
-    }
-  }
-
-  try {
-    const { error } = await sb.from('inspecoes_processo').insert([inspectionData]);
-    if (error) throw error;
-
-    globalMessage.innerHTML = `<i class="fas fa-check-circle"></i> INSPEÇÃO SALVA COM SUCESSO! Status: ${inspectionData.status_geral}`;
-    globalMessage.style.color = overallStatusIsGood ? 'var(--success)' : 'var(--active-red)';
-    globalMessage.style.display = 'block';
-
-    // Resetar campos de medição após salvar
-    document.querySelectorAll('.inspection-card input').forEach(inp => inp.value = '');
-    document.querySelectorAll('.inspection-card').forEach(card => {
-      card.className = 'inspection-card pending';
-      const lbl = card.querySelector('.status-indicator');
-      if (lbl) lbl.textContent = 'Pendente';
-    });
-
-  } catch (e) {
-    globalMessage.innerHTML = `<i class="fas fa-exclamation-triangle"></i> FALHA AO SALVAR: ${e.message}`;
-    globalMessage.style.color = 'var(--danger)';
-    globalMessage.style.display = 'block';
-  } finally {
-    button.disabled = false;
-    button.innerHTML = '<i class="fas fa-check-double"></i> VERIFICAR E SALVAR INSPEÇÃO';
-  }
-}
-async function fetchAndDisplayProcessInspections() {
-  const tbody = document.getElementById('inspectionsTbody');
-  if (!tbody) return;
-
-  const searchTerm = document.getElementById('hist_process_search')?.value.trim();
-  const startDate = document.getElementById('hist_process_start')?.value;
-  const endDate = document.getElementById('hist_process_end')?.value;
-
-  tbody.innerHTML = '<tr><td colspan="15" style="text-align:center;">Buscando dados...</td></tr>';
-
-  try {
-    let query = sb.from('inspecoes_processo').select('*');
-
-    // Filtro de Data
-    if (startDate) {
-      query = query.gte('created_at', startDate + 'T00:00:00Z');
-    }
-    if (endDate) {
-      query = query.lte('created_at', endDate + 'T23:59:59Z');
-    }
-
-    // Filtro de Termo (Produto ou OP)
-    // Nota: Como o Supabase não suporta OR complexo facilmente com query builder em colunas diferentes sem rpc ou filtros manuais no JS
-    // vamos filtrar o produto/op no JS se o volume for razoável,
-    // ou usaremos a sintaxe de filtro or se disponível.
-
-    if (searchTerm) {
-      // Se houver termo, tentamos filtrar por produto ou op_number
-      query = query.or(`produto.ilike.%${searchTerm}%,op_number.ilike.%${searchTerm}%`);
-    }
-
-    const { data, error } = await query.order('created_at', { ascending: false });
-
-    if (error) throw error;
-
-    if (data.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="15" style="text-align:center;">Nenhuma inspeção encontrada.</td></tr>';
-      return;
-    }
-
-    tbody.innerHTML = '';
-    data.forEach(item => {
-      const row = tbody.insertRow();
-      const statusClass = item.status_geral === 'APROVADO' ? 'status-aprovado' : 'status-reprovado';
-      const formatValue = (value) => (value !== null && value !== undefined) ? value : '-';
-
-      let timestamp = item.created_at;
-      let formattedDate = "-";
-
-      if (timestamp) {
-        let dateStr = timestamp;
-        if (typeof dateStr === 'string' && !dateStr.includes('Z') && !dateStr.includes('+')) {
-          dateStr = dateStr.replace(' ', 'T') + 'Z';
-        }
-        formattedDate = new Date(dateStr).toLocaleString("pt-BR", { timeZone: 'America/Sao_Paulo' });
-      }
-
-      const productFull = item.produto || "";
-      const productCode = productFull.split('-')[0].trim();
-      const description = productDescriptions[productCode] || "-";
-
-      // Lógica para Cores Especiais (se houver no JSON)
-      let specialsHtml = "";
-      if (item.medicoes_json) {
-        try {
-          const mJson = typeof item.medicoes_json === 'string' ? JSON.parse(item.medicoes_json) : item.medicoes_json;
-          const specials = mJson.filter(m => !['Cyan', 'Magenta', 'Yellow', 'Black'].includes(m.cor));
-          specialsHtml = specials.map(s => `<br><small>${s.cor}: ${formatValue(s.dens)} / ${formatValue(s.tva)}%</small>`).join('');
-        } catch (e) { console.error("Erro parse json regioes:", e); }
-      }
-
-      row.innerHTML = `
-        <td>${formattedDate}</td>
-        <td>${formatValue(item.op_number)}</td>
-        <td><b>${formatValue(item.produto)}</b>${specialsHtml}</td>
-        <td><small>${description}</small></td>
-        <td>${formatValue(item.bobina_filha_id)}</td>
-        <td class="status-cell ${statusClass}">${formatValue(item.status_geral)}</td>
-        <td>${formatValue(item.densidade_c_medido)}</td>
-        <td>${formatValue(item.densidade_m_medido)}</td>
-        <td>${formatValue(item.densidade_y_medido)}</td>
-        <td>${formatValue(item.densidade_k_medido)}</td>
-        <td>${formatValue(item.tva_c_medido)}</td>
-        <td>${formatValue(item.tva_m_medido)}</td>
-        <td>${formatValue(item.tva_y_medido)}</td>
-        <td>${formatValue(item.tva_k_medido)}</td>
-        <td>${formatValue(item.opacidade_branco_medido)}%</td>
-      `;
-    });
-
-  } catch (err) {
-    console.error("Erro ao buscar histórico de inspeções:", err);
-    tbody.innerHTML = `<tr><td colspan="15" style="text-align:center; color: var(--danger);">Erro: ${err.message}</td></tr>`;
-  }
-}
-
-function clearProcessFilters() {
-  const searchInput = document.getElementById('hist_process_search');
-  const startInput = document.getElementById('hist_process_start');
-  const endInput = document.getElementById('hist_process_end');
-
-  if (searchInput) searchInput.value = "";
-  if (startInput) startInput.value = "";
-  if (endInput) endInput.value = "";
-
-  fetchAndDisplayProcessInspections();
-}
-
 const HUE_START = 120, HUE_END = 0, SATURATION = "75%", LIGHTNESS_GOOD = "88%", LIGHTNESS_BAD = "75%";
 const DELTAE_MAX_FOR_COLOR = 6.0, DELTAE_APPROVED_THRESHOLD = 2.0;
 function getDates() {
@@ -2113,50 +1525,11 @@ async function generateReport() {
   }
 }
 
-async function fetchProcessReportData(sdISO, edISO, opFilter) {
-  let allData = [];
-  let offset = 0;
-  const batchSize = 1000;
-  let keepFetching = true;
-
-  try {
-    while (keepFetching) {
-      let query = sb.from("inspecoes_processo")
-        .select("*")
-        .gte("created_at", sdISO)
-        .lte("created_at", edISO);
-
-      if (opFilter !== null) query = query.eq("op_number", opFilter);
-
-      query = query.order("created_at", { ascending: true })
-        .range(offset, offset + batchSize - 1);
-
-      const { data, error } = await query;
-      if (error) throw error;
-
-      if (data && data.length > 0) {
-        allData = allData.concat(data);
-        if (data.length < batchSize) {
-          keepFetching = false;
-        } else {
-          offset += batchSize;
-        }
-      } else {
-        keepFetching = false;
-      }
-    }
-    return allData;
-  } catch (e) {
-    console.error("Erro ao buscar dados do relatório de processo:", e);
-    throw e;
-  }
-}
-
 function renderUnifiedDashboard(colorData, processData) {
   const resultsAreaDiv = document.getElementById("resultsArea");
   // Opcional: Criar uma área específica para o dashboard antes da lista de produtos
   let dashboardHtml = `<h2>Painel de Qualidade por OP</h2><div class="table-container"><table>
-    <thead><tr><th>OP</th><th>Produto</th><th>Status Cor (Lab)</th><th>Status Processo (CMYK)</th></tr></thead>
+    <thead><tr><th>OP</th><th>Produto</th><th>Status Cor (Lab)</th><th>Status Processo (Sequência)</th></tr></thead>
     <tbody>`;
 
   // Agrupa dados por OP e Produto
@@ -2448,8 +1821,6 @@ async function generateLaudo() {
     let rawProduct = colorData.length > 0 ? colorData[0].product : (processData.length > 0 ? processData[0].produto : "Desconhecido");
     const productCode = rawProduct.split(' - ')[0].split('-')[0].trim();
 
-    // 3. Buscar os Padrões de Processo no Banco
-    const { data: standards, error: stdError } = await sb.from("process_standards").select("*").eq("product_code", productCode);
 
     let laudoHtml = `
       <div class="laudo-report">
@@ -2503,110 +1874,11 @@ async function generateLaudo() {
       laudoHtml += `</div></div>`;
     }
 
-    // --- SEÇÃO 2: CONTROLE DE PROCESSO (CMYK / TVA / OPACIDADE) ---
-    if (processData.length > 0) {
-      laudoHtml += `<div class="laudo-section">
-        <h4><i class="fas fa-microscope"></i> Controle de Processo (Densitometria e TVA)</h4>
-        <div class="table-container" style="overflow-x:auto;">
-          <table class="laudo-table">
-            <thead>
-              <tr>
-                <th>Elemento</th>
-                <th>Alvo Padrão</th>
-                <th>Média OP</th>
-                <th>Desvio</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>`;
-
-      // Analisar cada variável de processo usando as colunas explícitas ( Cyan, Magenta, Yellow, Black )
-      const processMetrics = [
-        { label: 'Cyan', colDens: 'densidade_c_medido', colTva: 'tva_c_medido', std_name: 'cyan' },
-        { label: 'Magenta', colDens: 'densidade_m_medido', colTva: 'tva_m_medido', std_name: 'magenta' },
-        { label: 'Yellow', colDens: 'densidade_y_medido', colTva: 'tva_y_medido', std_name: 'yellow' },
-        { label: 'Black', colDens: 'densidade_k_medido', colTva: 'tva_k_medido', std_name: 'black' }
-      ];
-
-      processMetrics.forEach(metric => {
-        const densValues = processData.map(entry => parseFloat(entry[metric.colDens])).filter(v => !isNaN(v));
-        const tvaValues = processData.map(entry => parseFloat(entry[metric.colTva])).filter(v => !isNaN(v));
-
-        if (densValues.length === 0 && tvaValues.length === 0) return;
-
-        const std = standards ? standards.find(s => s.color_name.toLowerCase() === metric.std_name) : null;
-
-        // Linha de Densitometria
-        if (densValues.length > 0) {
-          const avg = densValues.reduce((a, b) => a + b, 0) / densValues.length;
-          const target = std ? std.dens_target : "-";
-          const desvio = std && target !== "-" ? (avg - target).toFixed(2) : "-";
-          const isOk = std ? (avg >= std.dens_min && avg <= std.dens_max) : true;
-
-          laudoHtml += `
-            <tr>
-              <td><strong>${metric.label}</strong> (Densidade)</td>
-              <td>${target}</td>
-              <td>${avg.toFixed(2)}</td>
-              <td style="color:${(desvio !== "-" && (parseFloat(desvio) > 0.1 || parseFloat(desvio) < -0.1)) ? 'var(--active-red)' : 'inherit'}">${desvio}</td>
-              <td><span class="laudo-badge ${isOk ? 'badge-success' : 'badge-danger'}">${isOk ? 'OK' : 'FORA'}</span></td>
-            </tr>`;
-        }
-
-        // Linha de TVA
-        if (tvaValues.length > 0) {
-          const avg = tvaValues.reduce((a, b) => a + b, 0) / tvaValues.length;
-          const target = std ? (std.tva_target || 69) : 69;
-          const desvio = (avg - target).toFixed(1);
-          const isOk = avg <= (std ? (std.tva_max || 74) : 74);
-
-          laudoHtml += `
-            <tr>
-              <td><span style="color:var(--text-light)">${metric.label} (TVA 50%)</span></td>
-              <td>${target}%</td>
-              <td>${avg.toFixed(1)}%</td>
-              <td>${desvio}%</td>
-              <td><span class="laudo-badge ${isOk ? 'badge-success' : 'badge-warning'}">${isOk ? 'OK' : 'ALTO'}</span></td>
-            </tr>`;
-        }
-      });
-
-      laudoHtml += `</tbody></table></div>`;
-
-      // --- SEÇÃO 3: OPACIDADE DO BRANCO (Unificada e Sincronizada) ---
-      const opacityValues = processData
-        .map(entry => parseFloat(entry.opacidade_branco_medido))
-        .filter(v => !isNaN(v));
-
-      if (opacityValues.length > 0) {
-        const avgOp = opacityValues.reduce((a, b) => a + b, 0) / opacityValues.length;
-        const opTarget = standards ? (standards[0].opac_target || 52) : 52;
-        const opMin = standards ? (standards[0].opac_min || 50) : 50;
-        const opIsOk = avgOp >= opMin;
-
-        laudoHtml += `
-          <div class="laudo-section">
-            <h4><i class="fas fa-fill-drip"></i> Opacidade do Branco</h4>
-            <div class="compliance-summary">
-              <div class="compliance-item">
-                <span>Alvo Padrão: <strong>${opTarget}%</strong></span>
-              </div>
-              <div class="compliance-item">
-                <span>Média Produzida: <strong style="font-size:1.2rem; color:var(--primary)">${avgOp.toFixed(1)}%</strong></span>
-              </div>
-              <div class="compliance-item">
-                <span class="laudo-badge ${opIsOk ? 'badge-success' : 'badge-danger'}">
-                  ${opIsOk ? 'CONFORME' : 'ABAIXO DO PADRÃO'}
-                </span>
-              </div>
-            </div>
-          </div>
-        `;
-      }
-    }
+    // --- SEÇÃO 2: CONTROLE DE PROCESSO (Sequência de Cores) ---
+    laudoHtml += await seqLaudoProcessoHtml(processData, productCode);
 
     // --- SEÇÃO FINAL: JUSTIFICATIVAS ---
-    const justifications = [...colorData, ...processData].filter(i => i.justification);
+    const justifications = [...colorData, ...processData].filter(i => i.justification || i.observacao);
     if (justifications.length > 0) {
       laudoHtml += `
         <div class="laudo-section">
@@ -2619,7 +1891,7 @@ async function generateLaudo() {
                   <tr>
                     <td><small>${new Date(j.timestamp || j.created_at).toLocaleString("pt-BR")}</small></td>
                     <td>${j.deltae ? 'Cor' : 'Processo'}</td>
-                    <td><em style="color:#444">"${j.justification}"</em></td>
+                    <td>${j.justification ? `<em style="color:#444">"${j.justification}"</em>` : ''}${j.observacao ? `${j.justification ? '<br>' : ''}<span style="color:#444">Obs.: ${j.observacao}</span>` : ''}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -2656,11 +1928,10 @@ window.onload = async function () {
   document.getElementById("fixarop").addEventListener('change', saveOpState);
   document.getElementById("matriculaId").addEventListener('input', saveOpState);
   document.getElementById("fixarmatricula").addEventListener('change', saveOpState);
-  document.getElementById("pc_matricula").addEventListener('input', saveOpState);
-  document.getElementById("pc_fixarmatricula").addEventListener('change', saveOpState);
+  document.getElementById("sa_matricula").addEventListener('input', saveOpState);
+  document.getElementById("sa_fixarmatricula").addEventListener('change', saveOpState);
 
   populateProfileSelector();
-  populateFixedTables();
   // loadProfileStandards removido pois agora é automático por código de produto
 
   updateinputcolorsample();
@@ -2674,7 +1945,6 @@ window.onload = async function () {
   await fetchProductDescriptions();
   await fetchColoristas();
   await loadproducts();
-  await loadProcessStandardsDb();
   await loadInitialInspections();
   await loadpantones();
   console.log("Dados carregados com sucesso.");
@@ -2697,445 +1967,6 @@ function analyzeCurrentInspection() {
     return;
   }
   analyzeInspectionInDiagnostic(selectedcolor.l, selectedcolor.a, selectedcolor.b, l2, a2, b2);
-}
-
-async function loadProcessStandardsDb() {
-  const tbody = document.getElementById('processStandardsBody');
-  if (tbody) tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Carregando...</td></tr>';
-
-  let allStandards = [];
-  let offset = 0;
-  const batchSize = 1000;
-  let keepFetching = true;
-
-  try {
-    while (keepFetching) {
-      const { data, error } = await sb.from("process_standards")
-        .select("product_code")
-        .order('product_code')
-        .range(offset, offset + batchSize - 1);
-      if (error) throw error;
-
-      if (data && data.length > 0) {
-        allStandards = allStandards.concat(data);
-        if (data.length < batchSize) {
-          keepFetching = false;
-        } else {
-          offset += batchSize;
-        }
-      } else {
-        keepFetching = false;
-      }
-    }
-
-    const uniqueProducts = [...new Set(allStandards.map(i => i.product_code))];
-    processStandardsdb = uniqueProducts.map(code => ({ product_code: code }));
-
-    updateProcessStandardsTable();
-  } catch (e) {
-    console.error("Erro ao carregar padrões de processo:", e);
-    if (tbody) tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--danger);">Erro ao carregar dados.</td></tr>';
-  }
-}
-
-function updateProcessStandardsTable() {
-  const tbody = document.getElementById('processStandardsBody');
-  if (!tbody) return;
-  tbody.innerHTML = "";
-
-  if (processStandardsdb.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Nenhum padrão cadastrado.</td></tr>';
-    return;
-  }
-
-  processStandardsdb.forEach(p => {
-    const row = document.createElement("tr");
-    row.innerHTML = `
-      <td>${p.product_code}</td>
-      <td colspan="5" style="text-align:center; font-style:italic; color:var(--text-light)">Padrão Multi-Cores e ANILOX</td>
-      <td style="display: flex; gap: 8px; justify-content: center;">
-        <button class="btn-primary btn-small" onclick="editProcessProduct('${p.product_code}')">
-          <i class="fas fa-edit"></i> Editar
-        </button>
-        <button class="btn-danger btn-small" onclick="removeProcessProduct('${p.product_code}')">
-          <i class="fas fa-trash"></i> Remover
-        </button>
-      </td>
-    `;
-    tbody.appendChild(row);
-  });
-}
-
-function addSpecialColorRow() {
-  const wrapper = document.getElementById('reg_process_cards_wrapper');
-  const card = document.createElement('div');
-  card.className = 'color-card-premium card-special';
-  card.innerHTML = `
-    <div class="color-card-header">
-      <input type="text" class="special-name-input" placeholder="Nome da Cor Especial">
-      <button class="btn-remove-card" onclick="this.closest('.color-card-premium').remove()" title="Remover Cor">
-        <i class="fas fa-trash-alt"></i>
-      </button>
-    </div>
-    <div class="color-card-body">
-      <div class="input-row-group">
-        <span class="input-row-label"><i class="fas fa-tint"></i> Densitometria</span>
-        <div class="inputs-triple">
-          <input type="number" step="0.01" class="dens-min" placeholder="Mín">
-          <input type="number" step="0.01" class="dens-target" placeholder="Alvo">
-          <input type="number" step="0.01" class="dens-max" placeholder="Máx">
-        </div>
-      </div>
-      <div class="input-row-group">
-        <span class="input-row-label"><i class="fas fa-chart-line"></i> TVA %</span>
-        <div class="inputs-triple">
-          <input type="number" step="0.1" class="tva-min" placeholder="Mín" value="64">
-          <input type="number" step="0.1" class="tva-target" placeholder="Alvo" value="69">
-          <input type="number" step="0.1" class="tva-max" placeholder="Máx" value="74">
-        </div>
-      </div>
-      <div class="input-row-group">
-        <span class="input-row-label"><i class="fas fa-tools"></i> ANILOX</span>
-        <div class="equip-inputs">
-          <input type="text" class="anilox" placeholder="Número do anilox">
-          <input type="text" class="anilox-num" placeholder="Nº Linhas / BCM">
-          <input type="text" class="dupla-face" placeholder="Dupla Face">
-        </div>
-      </div>
-    </div>
-  `;
-  // Add before opacity card
-  const opacityCard = wrapper.querySelector('.opacity-card-premium');
-  wrapper.insertBefore(card, opacityCard);
-}
-
-function resetProcessRegisterTable(keepHeader = false) {
-  const wrapper = document.getElementById('reg_process_cards_wrapper');
-  if (!wrapper) return;
-
-  if (!keepHeader) {
-    // Limpa também os campos de cabeçalho
-    document.getElementById("reg_proc_product_code").value = "";
-    const descDisplay = document.getElementById("cmyk_desc_display");
-    if (descDisplay) descDisplay.textContent = "";
-  }
-
-  wrapper.innerHTML = `
-    <table id="reg_process_table" style="display:none;"><tbody id="reg_process_tbody"></tbody></table>
-    
-    <div class="color-card-premium card-cyan" data-color="Cyan">
-      <div class="color-card-header"><span><i class="fas fa-palette"></i> Cyan</span></div>
-      <div class="color-card-body">
-        <div class="input-row-group">
-          <span class="input-row-label"><i class="fas fa-tint"></i> Densitometria (Mín / Alvo / Máx)</span>
-          <div class="inputs-triple">
-            <input type="number" step="0.01" class="dens-min" placeholder="Mín">
-            <input type="number" step="0.01" class="dens-target" placeholder="Alvo">
-            <input type="number" step="0.01" class="dens-max" placeholder="Máx">
-          </div>
-        </div>
-        <div class="input-row-group">
-          <span class="input-row-label"><i class="fas fa-chart-line"></i> TVA % (Mín / Alvo / Máx)</span>
-          <div class="inputs-triple">
-            <input type="number" step="0.1" class="tva-min" placeholder="Mín" value="64">
-            <input type="number" step="0.1" class="tva-target" placeholder="Alvo" value="69">
-            <input type="number" step="0.1" class="tva-max" placeholder="Máx" value="74">
-          </div>
-        </div>
-        <div class="input-row-group">
-          <span class="input-row-label"><i class="fas fa-tools"></i> ANILOX</span>
-          <div class="equip-inputs">
-            <input type="text" class="anilox" placeholder="Número do anilox">
-            <input type="text" class="anilox-num" placeholder="Nº Linhas / BCM">
-            <input type="text" class="dupla-face" placeholder="Dupla Face">
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="color-card-premium card-magenta" data-color="Magenta">
-      <div class="color-card-header"><span><i class="fas fa-palette"></i> Magenta</span></div>
-      <div class="color-card-body">
-        <div class="input-row-group">
-          <span class="input-row-label"><i class="fas fa-tint"></i> Densitometria</span>
-          <div class="inputs-triple">
-            <input type="number" step="0.01" class="dens-min" placeholder="Mín">
-            <input type="number" step="0.01" class="dens-target" placeholder="Alvo">
-            <input type="number" step="0.01" class="dens-max" placeholder="Máx">
-          </div>
-        </div>
-        <div class="input-row-group">
-          <span class="input-row-label"><i class="fas fa-chart-line"></i> TVA %</span>
-          <div class="inputs-triple">
-            <input type="number" step="0.1" class="tva-min" placeholder="Mín" value="64">
-            <input type="number" step="0.1" class="tva-target" placeholder="Alvo" value="69">
-            <input type="number" step="0.1" class="tva-max" placeholder="Máx" value="74">
-          </div>
-        </div>
-        <div class="input-row-group">
-          <span class="input-row-label"><i class="fas fa-tools"></i> ANILOX</span>
-          <div class="equip-inputs">
-            <input type="text" class="anilox" placeholder="Número do anilox">
-            <input type="text" class="anilox-num" placeholder="Nº Linhas / BCM">
-            <input type="text" class="dupla-face" placeholder="Dupla Face">
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="color-card-premium card-yellow" data-color="Yellow">
-      <div class="color-card-header"><span><i class="fas fa-palette"></i> Yellow</span></div>
-      <div class="color-card-body">
-        <div class="input-row-group">
-          <span class="input-row-label"><i class="fas fa-tint"></i> Densitometria</span>
-          <div class="inputs-triple">
-            <input type="number" step="0.01" class="dens-min" placeholder="Mín">
-            <input type="number" step="0.01" class="dens-target" placeholder="Alvo">
-            <input type="number" step="0.01" class="dens-max" placeholder="Máx">
-          </div>
-        </div>
-        <div class="input-row-group">
-          <span class="input-row-label"><i class="fas fa-chart-line"></i> TVA %</span>
-          <div class="inputs-triple">
-            <input type="number" step="0.1" class="tva-min" placeholder="Mín" value="64">
-            <input type="number" step="0.1" class="tva-target" placeholder="Alvo" value="69">
-            <input type="number" step="0.1" class="tva-max" placeholder="Máx" value="74">
-          </div>
-        </div>
-        <div class="input-row-group">
-          <span class="input-row-label"><i class="fas fa-tools"></i> ANILOX</span>
-          <div class="equip-inputs">
-            <input type="text" class="anilox" placeholder="Número do anilox">
-            <input type="text" class="anilox-num" placeholder="Nº Linhas / BCM">
-            <input type="text" class="dupla-face" placeholder="Dupla Face">
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="color-card-premium card-black" data-color="Black">
-      <div class="color-card-header"><span><i class="fas fa-palette"></i> Black</span></div>
-      <div class="color-card-body">
-        <div class="input-row-group">
-          <span class="input-row-label"><i class="fas fa-tint"></i> Densitometria</span>
-          <div class="inputs-triple">
-            <input type="number" step="0.01" class="dens-min" placeholder="Mín">
-            <input type="number" step="0.01" class="dens-target" placeholder="Alvo">
-            <input type="number" step="0.01" class="dens-max" placeholder="Máx">
-          </div>
-        </div>
-        <div class="input-row-group">
-          <span class="input-row-label"><i class="fas fa-chart-line"></i> TVA %</span>
-          <div class="inputs-triple">
-            <input type="number" step="0.1" class="tva-min" placeholder="Mín" value="64">
-            <input type="number" step="0.1" class="tva-target" placeholder="Alvo" value="69">
-            <input type="number" step="0.1" class="tva-max" placeholder="Máx" value="74">
-          </div>
-        </div>
-        <div class="input-row-group">
-          <span class="input-row-label"><i class="fas fa-tools"></i> ANILOX</span>
-          <div class="equip-inputs">
-            <input type="text" class="anilox" placeholder="Número do anilox">
-            <input type="text" class="anilox-num" placeholder="Nº Linhas / BCM">
-            <input type="text" class="dupla-face" placeholder="Dupla Face">
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="opacity-card-premium">
-      <div class="opacity-title"><i class="fas fa-eye-slash"></i> Padrões de Opacidade do Branco</div>
-      <div class="input-row-group">
-        <span class="input-row-label">Opacidade (%) Mínimo / Alvo / Máximo</span>
-        <div class="inputs-triple">
-          <input type="number" step="0.1" id="reg_opac_min" placeholder="Mínimo">
-          <input type="number" step="0.1" id="reg_opac_target" placeholder="Alvo" value="52">
-          <input type="number" step="0.1" id="reg_opac_max" placeholder="Máximo">
-        </div>
-      </div>
-    </div>
-  `;
-}
-
-async function saveProcessStandards() {
-  const product_code = document.getElementById("reg_proc_product_code").value.trim();
-  const msgEl = document.getElementById("processRegisterMessage");
-
-  if (!product_code) {
-    alert("Código do produto é obrigatório!");
-    return;
-  }
-
-  // Pegar valores de opacidade (Mín/Target/Máx)
-  const getNum = (id) => {
-    const el = document.getElementById(id);
-    if (!el || el.value.trim() === "") return null;
-    return parseFloat(el.value.replace(',', '.'));
-  };
-
-  const opac_min = getNum("reg_opac_min");
-  const opac_target = getNum("reg_opac_target");
-  const opac_max = getNum("reg_opac_max");
-
-  const cards = document.querySelectorAll("#reg_process_cards_wrapper .color-card-premium");
-  const dataToSave = [];
-
-  cards.forEach(card => {
-    let colorName;
-    if (card.dataset.color) {
-      colorName = card.dataset.color;
-    } else {
-      const nameInput = card.querySelector(".special-name-input");
-      colorName = nameInput ? nameInput.value.trim() : null;
-    }
-
-    if (!colorName) return;
-
-    const getVal = (selector) => {
-      const el = card.querySelector(selector);
-      if (!el || el.value.trim() === "") return null;
-      return parseFloat(el.value.replace(',', '.'));
-    };
-
-    const getTxt = (selector) => {
-      const el = card.querySelector(selector);
-      return el ? el.value.trim() : null;
-    };
-
-    dataToSave.push({
-      product_code,
-      color_name: colorName,
-      dens_min: getVal(".dens-min"),
-      dens_target: getVal(".dens-target"),
-      dens_max: getVal(".dens-max"),
-      tva_min: getVal(".tva-min"),
-      tva_target: getVal(".tva-target"),
-      tva_max: getVal(".tva-max"),
-      anilox: getTxt(".anilox"),
-      anilox_num: getTxt(".anilox-num"),
-      dupla_face: getTxt(".dupla-face"),
-      opac_min: opac_min,
-      opac_target: opac_target,
-      opac_max: opac_max
-    });
-  });
-
-  if (dataToSave.length === 0) {
-    alert("Nenhuma cor para salvar!");
-    return;
-  }
-
-  try {
-    msgEl.textContent = "Salvando padrões...";
-    msgEl.style.color = "var(--primary)";
-
-    // 1. Limpar padrões existentes para este produto
-    const { error: delError } = await sb.from("process_standards").delete().eq("product_code", product_code);
-    if (delError) {
-      throw new Error("Erro ao limpar dados antigos: " + delError.message);
-    }
-
-    // 2. Inserir novos padrões
-    const { error: insError } = await sb.from("process_standards").insert(dataToSave);
-    if (insError) {
-      throw new Error("Erro ao inserir novos dados: " + insError.message);
-    }
-
-    msgEl.textContent = "Padrões salvos com sucesso!";
-    msgEl.style.color = "var(--success)";
-
-    // 3. Atualizar cache local e interface
-    await loadProcessStandardsDb();
-  } catch (e) {
-    console.error("Erro completo ao salvar padrões:", e);
-    msgEl.textContent = e.message;
-    msgEl.style.color = "var(--danger)";
-  }
-}
-
-async function removeProcessProduct(productCode) {
-  if (!confirm(`Remover TODOS os padrões do produto ${productCode}?`)) return;
-  try {
-    const { error } = await sb.from("process_standards").delete().eq("product_code", productCode);
-    if (error) throw error;
-    loadProcessStandardsDb();
-  } catch (e) {
-    alert("Erro ao remover: " + e.message);
-  }
-}
-
-async function editProcessProduct(productCode) {
-  try {
-    const { data, error } = await sb.from("process_standards").select("*").eq("product_code", productCode);
-    if (error) throw error;
-    if (!data || data.length === 0) {
-      alert("Nenhum dado encontrado para este produto.");
-      return;
-    }
-
-    // 2. Resetar o formulário mantendo o cabeçalho
-    resetProcessRegisterTable(true);
-    document.getElementById("reg_proc_product_code").value = productCode;
-
-    // NOVO: Preencher exibição de descrição (apenas texto)
-    const descDisplay = document.getElementById("cmyk_desc_display");
-    if (descDisplay) {
-      descDisplay.textContent = productDescriptions[productCode] || "";
-    }
-
-    const wrapper = document.getElementById('reg_process_cards_wrapper');
-
-    // 2. Separar cores padrão de especiais
-    const standardColors = ['Cyan', 'Magenta', 'Yellow', 'Black'];
-
-    // 3. Preencher Opacidade (pegar de qualquer linha, pois é comum ao produto)
-    const firstRow = data[0];
-    document.getElementById("reg_opac_min").value = firstRow.opac_min !== null ? firstRow.opac_min : "";
-    document.getElementById("reg_opac_target").value = firstRow.opac_target !== null ? firstRow.opac_target : "52";
-    document.getElementById("reg_opac_max").value = firstRow.opac_max !== null ? firstRow.opac_max : "";
-
-    // 4. Preencher Cartões
-    data.forEach(row => {
-      let card;
-      if (standardColors.includes(row.color_name)) {
-        // Encontrar o cartão padrão já existente
-        card = wrapper.querySelector(`.color-card-premium[data-color="${row.color_name}"]`);
-      } else {
-        // Criar um novo cartão especial
-        addSpecialColorRow();
-        // O novo cartão é inserido antes da opacidade, então pegamos o último .card-special
-        const specialCards = wrapper.querySelectorAll('.card-special');
-        card = specialCards[specialCards.length - 1];
-        const nameInput = card.querySelector(".special-name-input");
-        if (nameInput) nameInput.value = row.color_name;
-      }
-
-      if (card) {
-        if (row.dens_min !== null) card.querySelector(".dens-min").value = row.dens_min;
-        if (row.dens_target !== null) card.querySelector(".dens-target").value = row.dens_target;
-        if (row.dens_max !== null) card.querySelector(".dens-max").value = row.dens_max;
-
-        if (row.tva_min !== null) card.querySelector(".tva-min").value = row.tva_min;
-        if (row.tva_target !== null) card.querySelector(".tva-target").value = row.tva_target;
-        if (row.tva_max !== null) card.querySelector(".tva-max").value = row.tva_max;
-
-        if (row.anilox) card.querySelector(".anilox").value = row.anilox;
-        if (row.anilox_num) card.querySelector(".anilox-num").value = row.anilox_num;
-        if (row.dupla_face) card.querySelector(".dupla-face").value = row.dupla_face;
-      }
-    });
-
-    // 5. Scroll suave para o formulário
-    document.getElementById('process-register-tab').scrollIntoView({ behavior: 'smooth' });
-
-    const msgEl = document.getElementById("processRegisterMessage");
-    msgEl.textContent = `Editando padrões para: ${productCode}`;
-    msgEl.style.color = "var(--primary)";
-
-  } catch (e) {
-    console.error("Erro ao carregar dados para edição:", e);
-    alert("Erro ao carregar dados: " + e.message);
-  }
 }
 
 // ============================================
